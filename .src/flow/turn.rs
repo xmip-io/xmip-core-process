@@ -281,15 +281,14 @@ impl<'a> Turn<'a> {
             .find(|(_, condition)| condition.evaluate(&reading) == Truth::True)
             .map(|(branch, _)| branch.next)
             .or(otherwise);
-        match taken {
-            Some(next) => self.go(index, next, now),
-            None => {
-                let reason = format!(
-                    "no condition of '{}' holds and it has no default flow",
-                    self.id(node)
-                );
-                self.throw(node, NO_BRANCH, &reason);
-            }
+        if let Some(next) = taken {
+            self.go(index, next, now);
+        } else {
+            let reason = format!(
+                "no condition of '{}' holds and it has no default flow",
+                self.id(node)
+            );
+            self.throw(node, NO_BRANCH, &reason);
         }
     }
 

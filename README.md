@@ -22,8 +22,14 @@ day it is a compiled piece executed when called upon.*
   into: a Rust crate carrying the program's bytes and exporting them with
   `export_work_process!` through `xmip_module.h` section 13, built as a
   `cdylib`, and the `[[modules]]` entry declaring it (`capability =
-  "work-process"`, `stages = ["process"]`, `offline = true`). A unit written by
-  hand exports its own `Flow` the same way.
+  "work-process"`, `stages = ["process"]`, `offline = true`). Every name is
+  written in its file's own quoting, the TOML codec's basic string in
+  `Cargo.toml` and the entry, Rust's debug quoting in the library, so no
+  quote or line break typed ends a string or a comment early; a module name
+  whose crate `cargo new` would refuse is refused in words before anything
+  is generated (`generate::refusal`), the one check the VS Code extension
+  relies on (open problem 251). A unit written by hand exports its own
+  `Flow` the same way.
 - **`flow`** — what a unit is to the runtime: a `Flow`, advanced one turn at a
   time over an `Instance` the Ledger keeps. A turn takes one event — a
   Message arrived, the work it asked for done or thrown, its time due — and

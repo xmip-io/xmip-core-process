@@ -86,9 +86,8 @@ pub unsafe fn create(
     if unsafe { (*host).abi_version } != XMIP_ABI_VERSION {
         return status::UNSUPPORTED;
     }
-    let flow = match flow {
-        Ok(flow) => flow,
-        Err(_) => return status::MALFORMED,
+    let Ok(flow) = flow else {
+        return status::MALFORMED;
     };
     let declared = form::written(flow.declared());
     let state = Box::into_raw(Box::new(State {

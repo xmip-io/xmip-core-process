@@ -170,11 +170,10 @@ fn a_wait_takes_the_next_message_and_one_nothing_waits_for_is_refused() {
         Vec::new(),
     );
     let mut instance = Instance::new();
-    assert!(
-        flow.advance(&mut instance, &arrival(1, &[]), 0)
-            .expect("starts")
-            .is_empty()
-    );
+    let started = flow
+        .advance(&mut instance, &arrival(1, &[]), 0)
+        .expect("starts");
+    assert_eq!(started, [] as [Act; 0]);
     assert!(instance.waits_for_a_message());
     let acts = flow
         .advance(&mut instance, &arrival(2, &[]), 0)
@@ -308,11 +307,8 @@ fn a_timer_is_due_in_the_ledger_and_wakes_its_flow_once_due() {
     flow.advance(&mut instance, &arrival(1, &[]), 100)
         .expect("starts");
     assert_eq!(instance.next_due(), Some(100 + i128::from(SECOND)));
-    assert!(
-        flow.advance(&mut instance, &Event::Due, 50)
-            .expect("early")
-            .is_empty()
-    );
+    let early = flow.advance(&mut instance, &Event::Due, 50).expect("early");
+    assert_eq!(early, [] as [Act; 0]);
     let acts = flow
         .advance(&mut instance, &Event::Due, 100 + i128::from(SECOND))
         .expect("due");
