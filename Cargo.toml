@@ -3,7 +3,7 @@ name = "xmip-core-process"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-process"
+repository = "https://github.com/xmip-io/xmip-core-process"
 description = "Xmip Work Processes: the design format trait, the compiled program a design becomes, the Work Process unit it is built into and the engine advancing an Instance a turn at a time."
 
 [lib]

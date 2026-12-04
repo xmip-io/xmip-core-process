@@ -27,8 +27,9 @@ use codec::toml::quote;
 use crate::form;
 use crate::program::Program;
 
-/// Where the generated crate finds `xmip-core-process`.
-const PROCESS: &str = "https://github.com/IlleNilsson/xmip-core-process";
+/// Where the generated crate finds `xmip-core-process`: its repository, as
+/// its own `Cargo.toml` says it.
+const PROCESS: &str = env!("CARGO_PKG_REPOSITORY");
 
 /// Where a unit came from and what it is called.
 #[derive(Clone, Copy, Debug)]
