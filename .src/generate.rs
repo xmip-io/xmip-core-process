@@ -19,6 +19,14 @@
 //! something the design did not. A module name `cargo new` would refuse is
 //! refused in words before anything is generated ([`refusal`]); the VS
 //! Code extension asks it here and checks nothing of its own.
+//!
+//! **The crate takes `xmip-core-process` by path** (`PROCESS`), from the
+//! estate's working tree this generator was built from, as every estate
+//! crate takes another (ADR-0005 and ADR-0066, amendments 2026-11-28 and
+//! 2026-12-05): a git URL does not resolve, since the crate's manifest
+//! inherits from the estate's root (open problem 248). The crate is a
+//! workspace of its own, so it builds in whatever folder the developer
+//! keeps it, on a machine holding that working tree.
 
 use std::fmt::Write as _;
 
@@ -27,9 +35,12 @@ use codec::toml::quote;
 use crate::form;
 use crate::program::Program;
 
-/// Where the generated crate finds `xmip-core-process`: its repository, as
-/// its own `Cargo.toml` says it.
-const PROCESS: &str = env!("CARGO_PKG_REPOSITORY");
+/// Where the generated crate finds `xmip-core-process`: this crate's own
+/// folder in the estate's working tree it was built from, so the unit is
+/// built against the engine whose program form it carries. Cargo reads the
+/// folder's manifest through the estate's root above it, which a git
+/// source does not have.
+const PROCESS: &str = env!("CARGO_MANIFEST_DIR");
 
 /// Where a unit came from and what it is called.
 #[derive(Clone, Copy, Debug)]
@@ -184,7 +195,8 @@ fn cargo(origin: &Origin<'_>) -> String {
          crate-type = [\"cdylib\"]\n\
          path = \"src/lib.rs\"\n\n\
          [dependencies]\n\
-         process = {{ package = \"xmip-core-process\", git = {process}, branch = \"main\" }}\n",
+         # The engine from the estate's working tree the design was compiled with.\n\
+         process = {{ package = \"xmip-core-process\", path = {process} }}\n",
         design = quote(origin.design),
         format = quote(origin.format),
         name = quote(&crate_name(origin.module)),
@@ -256,6 +268,8 @@ fn module(program: &Program, origin: &Origin<'_>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::path::{Path, PathBuf};
+
     use super::*;
 
     /// What a developer may type as a file's or a module's name, or a
@@ -444,5 +458,117 @@ mod tests {
         assert!(generated.cargo.contains(package), "{}", generated.cargo);
         let entry = "\nlibrary_path = \"order_flow\"\n";
         assert!(generated.module.contains(entry), "{}", generated.module);
+    }
+
+    /// `path` as the file system resolves it, so two spellings of one
+    /// folder compare equal.
+    fn resolved(path: &Path) -> PathBuf {
+        path.canonicalize()
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    }
+
+    /// The estate's root, the nearest folder above this crate whose
+    /// `Cargo.toml` declares the workspace, and that manifest, read.
+    fn estate_root() -> (PathBuf, toml::Table) {
+        Path::new(PROCESS)
+            .ancestors()
+            .skip(1)
+            .find_map(|folder| {
+                let text = std::fs::read_to_string(folder.join("Cargo.toml")).ok()?;
+                let manifest: toml::Table = text.parse().ok()?;
+                manifest
+                    .contains_key("workspace")
+                    .then(|| (folder.to_path_buf(), manifest))
+            })
+            .expect("the estate's root above the process capability")
+    }
+
+    /// Open problem 248: the crate named `xmip-core-process` by its git URL
+    /// on `main`, which does not resolve, since that manifest inherits from
+    /// a root its repository alone does not hold. It names the folder the
+    /// estate's workspace resolves the package to, by path alone.
+    #[test]
+    fn the_crate_takes_the_process_capability_by_path_where_the_estate_resolves_it() {
+        let made = unit(&named("Orders"), &origin("orders.bpmn", "orders")).expect("generated");
+        let cargo = parsed(&made.cargo, "orders");
+        let process = &cargo["dependencies"]["process"];
+        let mut keys: Vec<&str> = process
+            .as_table()
+            .expect("a table")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["package", "path"], "{}", made.cargo);
+        assert_eq!(process["package"].as_str(), Some("xmip-core-process"));
+        let path = Path::new(process["path"].as_str().unwrap_or_default());
+        let text = std::fs::read_to_string(path.join("Cargo.toml")).unwrap_or_default();
+        let manifest = parsed(&text, "the folder's manifest");
+        assert_eq!(
+            manifest["package"]["name"].as_str(),
+            Some("xmip-core-process")
+        );
+
+        let (root, workspace) = estate_root();
+        let entries = workspace["workspace"]["dependencies"]
+            .as_table()
+            .expect("[workspace.dependencies]");
+        let mounted: Vec<PathBuf> = entries
+            .iter()
+            .filter(|(key, entry)| {
+                let package = entry.get("package").and_then(toml::Value::as_str);
+                package.unwrap_or(key.as_str()) == "xmip-core-process"
+            })
+            .filter_map(|(_, entry)| entry.get("path")?.as_str())
+            .map(|at| resolved(&root.join(at)))
+            .collect();
+        assert!(!mounted.is_empty(), "no xmip-core-process in the root");
+        assert!(
+            mounted.iter().all(|at| *at == resolved(path)),
+            "{mounted:?}, generated {}",
+            path.display()
+        );
+    }
+
+    /// Cargo reads the generated crate where a developer keeps it, outside
+    /// the estate, and resolves `xmip-core-process` to the estate's working
+    /// tree, never to a git source: offline, from what the estate's own
+    /// build fetched, building nothing.
+    #[test]
+    fn cargo_resolves_the_generated_crate_outside_the_estate() {
+        let folder = file::temporary::Folder::new("work-process-unit");
+        let made = unit(&named("Orders"), &origin("orders.bpmn", "orders")).expect("generated");
+        let manifest = folder.join("Cargo.toml");
+        std::fs::create_dir(folder.join("src")).expect("the crate's src");
+        std::fs::write(&manifest, &made.cargo).expect("Cargo.toml");
+        std::fs::write(folder.join("src/lib.rs"), &made.library).expect("src/lib.rs");
+
+        // The cargo running this test, so the toolchain is the estate's.
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let ran = std::process::Command::new(cargo)
+            .args(["metadata", "--offline", "--format-version", "1"])
+            .arg("--manifest-path")
+            .arg(&manifest)
+            .current_dir(&folder)
+            .output()
+            .expect("cargo runs");
+        assert!(
+            ran.status.success(),
+            "cargo metadata: {}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        let said = String::from_utf8_lossy(&ran.stdout);
+        // Every id naming the package, from its opening quote: a path
+        // source's, and no package at all from a git source.
+        let ids: Vec<&str> = said
+            .match_indices("#xmip-core-process@")
+            .map(|(at, _)| said[..at].rsplit('"').next().unwrap_or_default())
+            .collect();
+        assert!(!ids.is_empty(), "{said}");
+        assert!(
+            ids.iter().all(|id| id.starts_with("path+file://")),
+            "{ids:?}"
+        );
+        assert!(!said.contains("\"git+"), "a git source: {said}");
     }
 }

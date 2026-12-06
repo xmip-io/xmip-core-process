@@ -29,6 +29,9 @@ xmip_core_abi = { workspace = true }
 # The tests read every TOML file a unit is generated with, whole, with the
 # reader configure reads a node's configuration with.
 toml = "1.2.1"
+# A test's own temporary folder (`file::temporary`), where a generated crate
+# is written as a developer's folder holds it and read by cargo.
+file = { workspace = true, features = ["test-support"] }
 
 # The workspace's lints, replaced whole only for unsafe code (ADR-0016,
 # amendment 2026-11-27): deny, not forbid, because forbid cannot be lowered

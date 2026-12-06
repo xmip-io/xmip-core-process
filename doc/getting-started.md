@@ -54,8 +54,9 @@ merchandise needs, and nothing to configure.
 
 Open `batches.bpmn` in VS Code: the Xmip Work Process designer draws it. A
 client's first order starts its Instance; the next three are collected, the
-batch marked and published. The file is standard BPMN 2.0 with its BPMN DI,
-so any BPMN tool opens it; what Xmip adds is in BPMN's extension elements.
+batch marked and published. The file is standard BPMN 2.0 (Business Process
+Model and Notation) with its BPMN DI (Diagram Interchange), so any BPMN tool
+opens it; what Xmip adds is in BPMN's extension elements.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -129,8 +130,11 @@ In the designer, **Compile**: it asks for the module's name — `batches` — an
 writes the unit beside the design, in `batches/`: its `Cargo.toml`, its
 `src/lib.rs` carrying the compiled program, and `module.toml`, its
 `[[modules]]` entry. A refusal is said in words naming the element, and
-nothing is written. Then build it as Xmip is built, on the machine and for the
-target the node runs on:
+nothing is written. The crate takes `xmip-core-process` by path, from the
+estate's working tree the designer's language server was built from, so it
+is built against the engine that compiled the design. Then build it as Xmip
+is built, on a machine holding that working tree and for the target the node
+runs on:
 
 ```powershell
 cargo build --release --manifest-path batches/Cargo.toml
@@ -182,8 +186,8 @@ module = "batches"
 unit = "Batches"
 ```
 
-The node opens the library as it starts, through the C ABI
-(`xmip_module.h` section 13), and its Work Process step takes a turn of each
+The node opens the library as it starts, through the C ABI (Application
+Binary Interface; `xmip_module.h` section 13), and its Work Process step takes a turn of each
 client's Instance as its orders arrive. An Instance waiting for the rest of
 its batch is a record in the Ledger, holding no thread; a node killed
 meanwhile, or another node taking its place, goes on from it.

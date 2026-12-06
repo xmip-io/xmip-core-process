@@ -32,7 +32,8 @@ Work Process Instance
 The owner, 2026-11-25: *A Work Process is like an Orchestration in BizTalk.
 So it is aware via subscriptions, even when running or not.* What an
 orchestration keeps in its variables an Instance keeps as **values of its
-own**: its design declares them — in BPMN 2.0 its data objects — and a task
+own**: its design declares them — in BPMN 2.0 (Business Process Model and
+Notation) its data objects — and a task
 sets them, each computed in Xmip's expression language from the current
 Message and the values already kept. They outlast every Message the Instance
 takes, where what is read of a Message is replaced by the next. An order

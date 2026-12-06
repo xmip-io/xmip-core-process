@@ -6,9 +6,10 @@ when called upon (ADR-0066, amendment 2026-10-22). The owner, 2026-10-22:
 day it is a compiled piece executed when called upon.*
 
 - **`design`** — a design format is a technology behind `DesignFormat`: it
-  reads a design and compiles it to the one `Program`. BPMN 2.0 is the
-  default (`xmip-core-process-bpmn`, mounted at `bpmn/`); a design names its
-  format, `bpmn` where it names none. Nothing is fetched to compile a design:
+  reads a design and compiles it to the one `Program`. BPMN 2.0 (Business
+  Process Model and Notation) is the default (`xmip-core-process-bpmn`,
+  mounted at `bpmn/`); a design names its format, `bpmn` where it names
+  none. Nothing is fetched to compile a design:
   `remote` refuses a location on a network, and `LocalResources` answers
   files beside the design and nothing else.
 - **`program`** — the compiled form: a graph of typed steps — a start, work
@@ -23,13 +24,18 @@ day it is a compiled piece executed when called upon.*
   `export_work_process!` through `xmip_module.h` section 13, built as a
   `cdylib`, and the `[[modules]]` entry declaring it (`capability =
   "work-process"`, `stages = ["process"]`, `offline = true`). Every name is
-  written in its file's own quoting, the TOML codec's basic string in
+  written in its file's own quoting, the TOML (Tom's Obvious, Minimal
+  Language) codec's basic string in
   `Cargo.toml` and the entry, Rust's debug quoting in the library, so no
   quote or line break typed ends a string or a comment early; a module name
   whose crate `cargo new` would refuse is refused in words before anything
   is generated (`generate::refusal`), the one check the VS Code extension
-  relies on (open problem 251). A unit written by hand exports its own
-  `Flow` the same way.
+  relies on (open problem 251). The crate is a workspace of its own and
+  takes `xmip-core-process` by path, from the estate's working tree the
+  generator was built from, as every estate crate takes another, so it
+  builds against the engine whose program form it carries on a machine
+  holding that tree (ADR-0066, amendment 2026-12-05). A unit written by
+  hand exports its own `Flow` the same way.
 - **`flow`** — what a unit is to the runtime: a `Flow`, advanced one turn at a
   time over an `Instance` the Ledger keeps. A turn takes one event — a
   Message arrived, the work it asked for done or thrown, its time due — and
@@ -44,15 +50,16 @@ day it is a compiled piece executed when called upon.*
   which the runtime writes each turn; `state` says it running, waiting,
   failed or completed, and `failed_by` the Journey whose turn failed it.
 - **`form`** — the binary forms a program, an Instance and a turn cross in,
-  each opening with its version, 2 since 2026-11-25; each value is a
+  each opening with its version, 2; each value is a
   `codec::form::Form`, `xmip-core-library-codec`'s one binary form.
 
 The runtime's Work Process step (`xmip-core-runtime`'s `work_step`) claims
 each Message bound for a Work Process, finds its Instance by its correlation
 key, takes a turn, and writes it all in one hand-on; an Instance waiting
 holds no thread (`doc/architecture/runtime-model.md` section 22). How one
-Instance handles many Messages over time is `doc/process-instances.md`, and a
-first design from start to finish is `doc/getting-started.md`.
+Instance handles many Messages over time is
+[process-instances.md](doc/process-instances.md), and a first design from
+start to finish is [getting-started.md](doc/getting-started.md).
 
 Dependencies: Xmip's own crates only — `xmip-core`, `xmip-core-node`,
 `xmip-core-expression` (the expression language), `xmip-core-assign`,
