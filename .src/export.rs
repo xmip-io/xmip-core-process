@@ -13,7 +13,9 @@
 //! `xmip_create_module_v1` and calls `advance` once a turn; the unit's crate
 //! writes no `unsafe`. A panic is caught and answered as `PANIC`, never
 //! unwound into the host; a program that does not hold together is refused
-//! as the module is created, `MALFORMED` with why in `last_error`.
+//! as the module is created, `MALFORMED`, with why in the host's log at
+//! `XMIP_LOG_ERROR`: a refused create leaves `*out`, and so its
+//! `last_error`, untouched (header section 7).
 
 #![expect(
     unsafe_code,
@@ -43,6 +45,9 @@ pub const TRAIT_MINOR: u32 = 0;
 /// What the descriptor names the trait by.
 pub const MODULE: &str = "work-process";
 
+/// `XMIP_LOG_ERROR`, header section 6.
+const LOG_ERROR: i32 = 1;
+
 /// The unit's name and its module's version, as the descriptor carries
 /// them.
 #[derive(Clone, Copy, Debug)]
@@ -55,7 +60,6 @@ struct State {
     flow: Box<dyn Flow>,
     declared: Vec<u8>,
     table: WorkProcessVtable,
-    error: String,
 }
 
 /// The flow a generated unit's program bytes make.
@@ -63,7 +67,7 @@ struct State {
 /// # Errors
 /// The bytes are no program, or the program does not hold together.
 pub fn compiled(program: &[u8]) -> Result<Box<dyn Flow>, ProcessError> {
-    let program = form::read(program).map_err(|why| ProcessError::new(why.to_string()))?;
+    let program = form::read(program).map_err(|why| ProcessError::new(why.message))?;
     Compiled::new(program)
         .map(|compiled| Box::new(compiled) as Box<dyn Flow>)
         .map_err(|problems| ProcessError::new(problems.join("; ")))
@@ -75,41 +79,48 @@ pub fn compiled(program: &[u8]) -> Result<Box<dyn Flow>, ProcessError> {
 /// # Safety
 /// `host` and `out` must be null or valid for the call, as the header says of
 /// `xmip_create_module_v1`. A null pointer or a foreign ABI version is
-/// refused, never dereferenced into.
+/// refused, never dereferenced into. A flow that is no flow is refused as
+/// `MALFORMED`, its reason in the host's log.
 pub unsafe fn create(
     host: *const c_void,
     out: *mut c_void,
     flow: Result<Box<dyn Flow>, ProcessError>,
     identity: Identity,
 ) -> i32 {
-    let (host, out) = (host.cast::<Host>(), out.cast::<Module>());
+    let (host, out) = (host.cast::<Host<'_>>(), out.cast::<Module<'static>>());
     if host.is_null() || out.is_null() {
         return status::INVALID;
     }
     // SAFETY: host is non-null and the caller vouches for it for the call.
-    if unsafe { (*host).abi_version } != XMIP_ABI_VERSION {
+    let host = unsafe { &*host };
+    if host.abi_version != XMIP_ABI_VERSION {
         return status::UNSUPPORTED;
     }
-    let Ok(flow) = flow else {
-        return status::MALFORMED;
+    let flow = match flow {
+        Ok(flow) => flow,
+        Err(refused) => {
+            log_error(host, &refused.message);
+            return status::MALFORMED;
+        }
     };
     let declared = form::written(flow.declared());
     let state = Box::into_raw(Box::new(State {
         flow,
         declared,
         table: table(),
-        error: String::new(),
     }));
     let (major, minor, patch) = identity.version;
-    // SAFETY: out is non-null and the caller vouches for it; state was just
-    // made, and the table lives in it until `destroy`.
+    // SAFETY: state was just made, alive until `destroy`; only its table's
+    // address is taken, and the table lives in it as long.
+    let vtable = unsafe { &raw const (*state).table };
+    // SAFETY: out is non-null and the caller vouches for it for the call.
     unsafe {
         *out = Module {
             descriptor: WireDescriptor {
                 abi_version: XMIP_ABI_VERSION,
-                provider: Str::from_static(identity.unit),
-                module: Str::from_static(MODULE),
-                standard: Str::from_static(identity.unit),
+                provider: Str::new(identity.unit),
+                module: Str::new(MODULE),
+                standard: Str::new(identity.unit),
                 trait_major: TRAIT_MAJOR,
                 trait_minor: TRAIT_MINOR,
                 module_major: major,
@@ -117,12 +128,24 @@ pub unsafe fn create(
                 module_patch: patch,
             },
             state: state.cast(),
-            vtable: (&raw const (*state).table).cast(),
+            vtable: vtable.cast(),
             last_error: Some(last_error),
             destroy: Some(destroy),
         };
     }
     status::OK
+}
+
+/// `message` into `host`'s log at `XMIP_LOG_ERROR`, where it carries a
+/// log: the reason a status alone does not say.
+fn log_error(host: &Host<'_>, message: &str) {
+    let Some(log) = host.log else {
+        return;
+    };
+    // SAFETY: the host's own callback over its own ctx, called within
+    // create as header section 6 allows; target and message are UTF-8 and
+    // live for the call.
+    unsafe { log(host.ctx, LOG_ERROR, Str::new(MODULE), Str::new(message)) };
 }
 
 /// Export a Work Process unit: the one symbol a node resolves,
@@ -181,7 +204,7 @@ const fn table() -> WorkProcessVtable {
     }
 }
 
-unsafe extern "C" fn configure(_: *mut c_void, _: Str) -> i32 {
+unsafe extern "C" fn configure(_: *mut c_void, _: Str<'_>) -> i32 {
     status::OK
 }
 
@@ -189,7 +212,7 @@ unsafe extern "C" fn lifecycle(_: *mut c_void) -> i32 {
     status::OK
 }
 
-unsafe extern "C" fn declared(state: *mut c_void, out: *mut Slice) -> i32 {
+unsafe extern "C" fn declared(state: *mut c_void, out: *mut Slice<'_>) -> i32 {
     if state.is_null() || out.is_null() {
         return status::INVALID;
     }
@@ -197,19 +220,14 @@ unsafe extern "C" fn declared(state: *mut c_void, out: *mut Slice) -> i32 {
         // SAFETY: state is the one `create` made, alive until `destroy`.
         let state = unsafe { &*state.cast::<State>() };
         // SAFETY: out is non-null and the caller's for the call.
-        unsafe {
-            *out = Slice {
-                ptr: state.declared.as_ptr(),
-                len: state.declared.len(),
-            };
-        }
+        unsafe { *out = Slice::new(&state.declared) };
         status::OK
     })
 }
 
 unsafe extern "C" fn advance(
     state: *mut c_void,
-    turn: Slice,
+    turn: Slice<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -245,16 +263,11 @@ unsafe extern "C" fn advance(
     })
 }
 
-unsafe extern "C" fn last_error(state: *mut c_void) -> Str {
-    if state.is_null() {
-        return Str::empty();
-    }
-    // SAFETY: state is the one `create` made, alive until `destroy`.
-    let state = unsafe { &*state.cast::<State>() };
-    Str {
-        ptr: state.error.as_ptr(),
-        len: state.error.len(),
-    }
+/// Empty, which the header permits: every call answers its outcome as a
+/// status, and `advance` may be called from many threads at once, so no
+/// one detail is "the most recent".
+unsafe extern "C" fn last_error(_: *mut c_void) -> Str<'static> {
+    Str::empty()
 }
 
 unsafe extern "C" fn destroy(state: *mut c_void) {
@@ -263,5 +276,70 @@ unsafe extern "C" fn destroy(state: *mut c_void) {
         let state = unsafe { Box::from_raw(state.cast::<State>()) };
         // The flow's own drop is the module's code, guarded as any.
         guarded((), || drop(state));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    /// What the host's log heard: each line's level, target and message.
+    static HEARD: Mutex<Vec<(i32, String, String)>> = Mutex::new(Vec::new());
+
+    fn text(said: Str<'_>) -> String {
+        if said.len == 0 {
+            return String::new();
+        }
+        // SAFETY: the module passes UTF-8 it holds for the call.
+        let bytes = unsafe { core::slice::from_raw_parts(said.ptr, said.len) };
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+
+    unsafe extern "C" fn log(_: *mut c_void, level: i32, target: Str<'_>, message: Str<'_>) {
+        HEARD
+            .lock()
+            .expect("the log should lock")
+            .push((level, text(target), text(message)));
+    }
+
+    #[test]
+    fn a_flow_that_is_no_flow_is_refused_malformed_with_why_in_the_hosts_log() {
+        let host = Host {
+            abi_version: XMIP_ABI_VERSION,
+            ctx: core::ptr::null_mut(),
+            log: Some(log),
+            cancelled: None,
+            journey_id: None,
+        };
+        // SAFETY: all-zero is a valid `Module`: null pointers and `None`.
+        let mut out: Module<'_> = unsafe { core::mem::zeroed() };
+        let refused = Err(ProcessError::new("the program does not hold together"));
+        let identity = Identity {
+            unit: "Orders",
+            version: (1, 0, 0),
+        };
+        // SAFETY: host and out are valid for the call.
+        let answer = unsafe {
+            create(
+                (&raw const host).cast(),
+                (&raw mut out).cast(),
+                refused,
+                identity,
+            )
+        };
+        assert_eq!(answer, status::MALFORMED);
+        assert!(
+            out.state.is_null() && out.destroy.is_none(),
+            "*out is left untouched"
+        );
+        assert_eq!(
+            *HEARD.lock().expect("the log should lock"),
+            [(
+                LOG_ERROR,
+                MODULE.to_string(),
+                "the program does not hold together".to_string()
+            )]
+        );
     }
 }

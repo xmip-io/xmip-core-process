@@ -1,8 +1,9 @@
 //! A turn's scopes: an error thrown and caught by the innermost scope that
-//! catches its code, a scope's flows interrupted, a flow gone on or added,
-//! and the timers a scope or a step starts, fired once due.
+//! catches its code, a scope's flows interrupted, a flow gone on, added or
+//! joined, and the timers a scope or a step starts, fired once due. A count
+//! the Instance keeps that would pass what it holds refuses the turn.
 
-use super::Turn;
+use super::{Refused, Turn};
 use crate::instance::{Outcome, Owner, Standing, Timer, Token};
 use crate::program::{Due, Program, Step};
 
@@ -102,6 +103,30 @@ impl Turn<'_> {
         self.entered(at, now);
     }
 
+    /// One more flow arrived at the Join at `node`: how many have. A count
+    /// past what it holds refuses the turn.
+    pub(super) fn joined(&mut self, node: u32) -> u32 {
+        let Some((_, arrived)) = self.state.joins.iter_mut().find(|(join, _)| *join == node) else {
+            self.state.joins.push((node, 1));
+            return 1;
+        };
+        if let Some(more) = arrived.checked_add(1) {
+            *arrived = more;
+            return more;
+        }
+        let held = *arrived;
+        self.refuse(format!(
+            "the Join '{}' has counted every flow its count holds",
+            self.id(node)
+        ));
+        held
+    }
+
+    /// The turn refused for `why`, where nothing refused it before.
+    fn refuse(&mut self, why: String) {
+        self.refused.get_or_insert(Refused::Unfit(why));
+    }
+
     /// Each scope `at` stands in with a timer, its timer started, where it
     /// was not running already.
     pub(super) fn entered(&mut self, at: u32, now: i128) {
@@ -112,10 +137,16 @@ impl Turn<'_> {
         }
     }
 
+    /// A timer for `owner` started, where it has none running; a timer
+    /// number past what the Instance's count holds refuses the turn.
     pub(super) fn timer(&mut self, owner: Owner, due: Due, now: i128) {
         if self.state.timers.iter().any(|timer| timer.owner == owner) {
             return;
         }
+        let Some(next) = self.state.next_timer.checked_add(1) else {
+            self.refuse("the Instance has numbered every timer its count holds".to_string());
+            return;
+        };
         let due_unix_nanos = match due {
             Due::After { nanos } => now.saturating_add(i128::from(nanos)),
             Due::At { unix_nanos } => unix_nanos,
@@ -125,7 +156,7 @@ impl Turn<'_> {
             owner,
             due_unix_nanos,
         });
-        self.state.next_timer += 1;
+        self.state.next_timer = next;
     }
 }
 

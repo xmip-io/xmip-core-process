@@ -243,7 +243,7 @@ fn a_decision_takes_the_first_branch_that_holds_else_its_default_else_throws() {
     let [Act::Ended(Outcome::Failed { code, .. })] = acts.as_slice() else {
         panic!("{acts:?}");
     };
-    assert_eq!(code, turn::NO_BRANCH);
+    assert_eq!(code, NO_BRANCH);
 }
 
 #[test]
@@ -690,7 +690,7 @@ fn a_value_that_cannot_be_computed_throws_no_value_naming_the_step_and_why() {
     let [Act::Ended(Outcome::Failed { code, reason })] = acts.as_slice() else {
         panic!("{acts:?}");
     };
-    assert_eq!(code, turn::NO_VALUE);
+    assert_eq!(code, NO_VALUE);
     assert!(
         reason.contains("'Note the order' cannot keep Ordered")
             && reason.contains("the current Message carries no Quantity"),
@@ -743,4 +743,83 @@ fn an_instance_with_values_and_history_and_a_keep_read_back_as_written() {
             .expect("the written form should read back"),
         instance
     );
+}
+
+#[test]
+fn a_count_past_what_it_holds_refuses_the_turn_and_leaves_the_instance_as_it_was() {
+    let refused = |flow: &Compiled, instance: &mut Instance, event: &Event| {
+        let before = instance.clone();
+        let answer = flow.advance(instance, event, 0);
+        assert_eq!(
+            *instance, before,
+            "a refused turn leaves the Instance as it was"
+        );
+        let Err(Refused::Unfit(why)) = answer else {
+            panic!("{answer:?}");
+        };
+        why
+    };
+    let waiting = program(
+        vec![
+            node("start", Step::Start { next: 1 }),
+            node("Invoice", Step::Wait { next: 2 }),
+            node("end", end()),
+        ],
+        Vec::new(),
+    );
+    let mut instance = Instance::new();
+    waiting
+        .advance(&mut instance, &arrival(1, &[]), 0)
+        .expect("the arrival should start the instance");
+    instance.turns = u64::MAX;
+    let why = refused(&waiting, &mut instance, &arrival(2, &[]));
+    assert!(why.contains("every turn"), "{why}");
+    let timed = program(
+        vec![
+            node("start", Step::Start { next: 1 }),
+            node(
+                "Later",
+                Step::Timer {
+                    due: Due::After { nanos: SECOND },
+                    next: 2,
+                },
+            ),
+            node("end", end()),
+        ],
+        Vec::new(),
+    );
+    let mut instance = Instance::new();
+    instance.next_timer = u64::MAX;
+    let why = refused(&timed, &mut instance, &arrival(1, &[]));
+    assert!(why.contains("every timer"), "{why}");
+    let joining = program(
+        vec![
+            node("start", Step::Start { next: 1 }),
+            node("fork", Step::Fork { next: vec![2, 3] }),
+            node(
+                "A",
+                Step::Call {
+                    work: call("A"),
+                    next: 4,
+                },
+            ),
+            node(
+                "B",
+                Step::Call {
+                    work: call("B"),
+                    next: 4,
+                },
+            ),
+            node("join", Step::Join { from: 2, next: 5 }),
+            node("end", end()),
+        ],
+        Vec::new(),
+    );
+    let mut instance = Instance::new();
+    joining
+        .advance(&mut instance, &arrival(1, &[]), 0)
+        .expect("the arrival should start the instance");
+    instance.joins.push((4, u32::MAX));
+    let why = refused(&joining, &mut instance, &done(2, &[2]));
+    assert!(why.contains("'join'"), "{why}");
 }

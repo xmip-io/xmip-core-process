@@ -62,6 +62,10 @@ pub(crate) fn number(out: &mut Vec<u8>, value: u32) {
     out.varint(u64::from(value));
 }
 
+#[expect(
+    clippy::map_err_ignore,
+    reason = "a conversion out of range says nothing the refusal does not"
+)]
 pub(crate) fn read_number(cursor: &mut Cursor<'_>) -> Result<u32, CodecError> {
     u32::try_from(cursor.varint()?).map_err(|_| CodecError::new("a number past 32 bits"))
 }

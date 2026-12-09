@@ -35,6 +35,9 @@ pub(super) struct Turn<'a> {
     acts: Vec<Act>,
     /// When the turn is taken: what a timer it starts is due after.
     now: i128,
+    /// Why the turn cannot be written back, found as it ran: a count the
+    /// Instance keeps would pass what it holds. The first reason found.
+    refused: Option<Refused>,
 }
 
 impl<'a> Turn<'a> {
@@ -51,6 +54,7 @@ impl<'a> Turn<'a> {
             state,
             acts: Vec::new(),
             now,
+            refused: None,
         }
     }
 
@@ -310,16 +314,6 @@ impl<'a> Turn<'a> {
         }
     }
 
-    /// One more flow arrived at the Join at `node`: how many have.
-    fn joined(&mut self, node: u32) -> u32 {
-        if let Some((_, arrived)) = self.state.joins.iter_mut().find(|(join, _)| *join == node) {
-            *arrived += 1;
-            return *arrived;
-        }
-        self.state.joins.push((node, 1));
-        1
-    }
-
     /// The set the step at `node` takes its Message by.
     fn set_of(&self, node: u32) -> Option<u32> {
         self.program.node(node).and_then(|node| node.set)
@@ -376,7 +370,14 @@ impl<'a> Turn<'a> {
     /// The Instance as the turn left it, and what the runtime carries out:
     /// a scope's timer stopped where no flow stands in it any more, and
     /// the Instance ended where no flow is left.
-    pub(super) fn finish(mut self) -> (Instance, Vec<Act>) {
+    ///
+    /// # Errors
+    /// A count the Instance keeps passed what it holds as the turn ran; the
+    /// turn is not written back.
+    pub(super) fn finish(mut self) -> Result<(Instance, Vec<Act>), Refused> {
+        if let Some(refused) = self.refused {
+            return Err(refused);
+        }
         let program = self.program;
         let tokens = &self.state.tokens;
         self.state.timers.retain(|timer| match timer.owner {
@@ -391,6 +392,6 @@ impl<'a> Turn<'a> {
         if let Some(ended) = &self.state.ended {
             self.acts.push(Act::Ended(ended.clone()));
         }
-        (self.state, self.acts)
+        Ok((self.state, self.acts))
     }
 }

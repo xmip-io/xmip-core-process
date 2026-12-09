@@ -20,7 +20,7 @@
 pub const MOST_HISTORY: usize = 64;
 
 /// One Instance of a Work Process.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Instance {
     /// Its key in each Correlation it has taken a Message by, by the
     /// set's number: what a later Message of the set must carry to be
