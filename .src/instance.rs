@@ -50,6 +50,10 @@ pub struct Instance {
     pub history: Vec<Handled>,
     /// How many entries of its history came before those kept.
     pub earlier: u64,
+    /// When it started: the time of the Message that started it, kept once
+    /// its history has let that entry go — what every surface lists it by,
+    /// newest first (ADR-0066, amendment 2026-12-08). Zero until then.
+    pub started_unix_nanos: i128,
 }
 
 /// Where one flow stands.
@@ -267,8 +271,12 @@ impl Instance {
     }
 
     /// `entry` added to its history, the oldest let go of past
-    /// [`MOST_HISTORY`] and counted.
+    /// [`MOST_HISTORY`] and counted; the first that started it is when it
+    /// started.
     pub fn handled(&mut self, entry: Handled) {
+        if entry.what == Handling::Started && self.started_unix_nanos == 0 {
+            self.started_unix_nanos = entry.at_unix_nanos;
+        }
         self.history.push(entry);
         if self.history.len() > MOST_HISTORY {
             let over = self.history.len() - MOST_HISTORY;
@@ -315,12 +323,20 @@ mod tests {
     #[test]
     fn its_history_keeps_the_newest_and_counts_what_it_let_go() {
         let mut instance = Instance::new();
+        instance.handled(Handled {
+            at_unix_nanos: 7,
+            ..entry(Handling::Started, 99)
+        });
         for journey in 0..(MOST_HISTORY as u128 + 3) {
             instance.handled(entry(Handling::Arrived, journey));
         }
         assert_eq!(instance.history.len(), MOST_HISTORY);
-        assert_eq!(instance.earlier, 3);
+        assert_eq!(instance.earlier, 4);
         assert_eq!(instance.history[0].journey, 3, "the oldest let go of first");
+        assert_eq!(
+            instance.started_unix_nanos, 7,
+            "when it started kept past the entry let go"
+        );
     }
 
     #[test]

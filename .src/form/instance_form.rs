@@ -65,6 +65,7 @@ impl Form for Instance {
         out.u64_be(self.turns);
         field::many(out, &self.history, |out, entry| entry.write(out));
         out.u64_be(self.earlier);
+        out.i128_be(self.started_unix_nanos);
     }
 
     fn read(cursor: &mut Cursor<'_>) -> Result<Self, CodecError> {
@@ -106,6 +107,7 @@ impl Form for Instance {
             turns: cursor.u64_be()?,
             history: field::read_many(cursor, Handled::read)?,
             earlier: cursor.u64_be()?,
+            started_unix_nanos: cursor.i128_be()?,
         })
     }
 }

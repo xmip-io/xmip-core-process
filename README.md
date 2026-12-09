@@ -47,7 +47,9 @@ day it is a compiled piece executed when called upon.*
 - **`instance`** — an Instance's state: where its flows stand, its timers,
   the current Message and what was read of it, its own values kept across
   every Message, how it ended, and its history of Messages, the newest 64,
-  which the runtime writes each turn; `state` says it running, waiting,
+  which the runtime writes each turn, and when it started, kept when the
+  history drops its Started entry (ADR-0066, amendment 2026-12-08);
+  `state` says it running, waiting,
   failed or completed, and `failed_by` the Journey whose turn failed it.
 - **`form`** — the binary forms a program, an Instance and a turn cross in,
   each opening with its version, 2; each value is a
