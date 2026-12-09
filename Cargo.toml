@@ -33,25 +33,8 @@ toml = "1.2.1"
 # is written as a developer's folder holds it and read by cargo.
 file = { workspace = true, features = ["test-support"] }
 
-# The workspace's lints, replaced whole only for unsafe code (ADR-0016,
-# amendment 2026-11-27): deny, not forbid, because forbid cannot be lowered
-# anywhere, and export.rs stands on the far side of the C boundary and
-# allows it there alone, each block with its SAFETY comment (ADR-0050;
-# test/Unsafe.Test.ps1). Until 2026-12-02 this table was empty, and the
-# crate took no lint at all.
-[lints.rust]
-unsafe_code = "deny"
-
-[lints.clippy]
-# Warned, never denied. doc/governance/rust-style.md section 3: a function
-# length gate was tried in this estate's PowerShell and produced a sixteen-entry
-# waiver list while catching nothing. The number worth reading is branches, and
-# clippy prints both.
-too_many_lines = "warn"
-
-# The ones that catch real defects rather than taste.
-pedantic = { level = "warn", priority = -1 }
-missing_errors_doc = "warn"
-missing_panics_doc = "warn"
-unwrap_used = "warn"
-expect_used = "allow"
+# The workspace's lints, whose unsafe_code is deny: .src/export.rs, a Work
+# Process unit's export table, lowers it with its reason, and nothing else
+# here may (test/Unsafe.Test.ps1).
+[lints]
+workspace = true
