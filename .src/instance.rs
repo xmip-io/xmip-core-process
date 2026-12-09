@@ -126,8 +126,8 @@ pub enum Handling {
     Published,
     /// Its turn threw an error no scope caught: the Instance failed.
     Failed,
-    /// Retried by an operator: its turn taken again.
-    Retried,
+    /// Resumed by an operator: its turn taken again from where it failed.
+    Resumed,
     /// Dismissed by an operator: the Instance it failed ended.
     Dismissed,
 }
@@ -140,7 +140,7 @@ pub const HANDLINGS: [Handling; 8] = [
     Handling::Made,
     Handling::Published,
     Handling::Failed,
-    Handling::Retried,
+    Handling::Resumed,
     Handling::Dismissed,
 ];
 
@@ -155,7 +155,7 @@ impl Handling {
             Self::Made => "made",
             Self::Published => "published",
             Self::Failed => "failed",
-            Self::Retried => "retried",
+            Self::Resumed => "resumed",
             Self::Dismissed => "dismissed",
         }
     }

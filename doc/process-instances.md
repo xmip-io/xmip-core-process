@@ -53,8 +53,9 @@ It keeps its history of Messages too, each with the Journey that carried it,
 and every operator surface lists it: running, waiting for a Message of its
 key until its deadline, failed with its code and why, dismissed or
 completed. A turn that fails it is written as the Instance stood before
-that turn, so an operator's Retry of that Message takes it again from there
-and a Dismiss ends it; meanwhile every other Message of its key waits.
+that turn, so an operator's Resume of that Message's Journey takes it again
+from there and a Dismiss ends it; meanwhile every other Message of its key
+waits.
 
 ## Rule
 
