@@ -28,6 +28,7 @@
 //! workspace of its own, so it builds in whatever folder the developer
 //! keeps it, on a machine holding that working tree.
 
+use core::fmt::NumBuffer;
 use std::fmt::Write as _;
 
 use codec::toml::quote;
@@ -219,11 +220,19 @@ fn library(program: &Program, origin: &Origin<'_>) -> String {
         design = commented(origin.design),
         format = commented(origin.format),
     );
+    let mut number = NumBuffer::<u8>::new();
     for line in bytes.chunks(16) {
-        let numbers: Vec<String> = line.iter().map(u8::to_string).collect();
-        let _ = writeln!(text, "    {},", numbers.join(", "));
+        text.push_str("    ");
+        for (at, byte) in line.iter().enumerate() {
+            if at > 0 {
+                text.push_str(", ");
+            }
+            text.push_str(byte.format_into(&mut number));
+        }
+        text.push_str(",\n");
     }
     let (major, minor, patch) = origin.version;
+    #[expect(clippy::let_underscore_must_use, reason = "a String takes every write")]
     let _ = write!(
         text,
         "];\n\n\
@@ -318,7 +327,8 @@ mod tests {
     fn every_name_reads_back_whole_from_the_toml_it_is_written_into() {
         for typed in TYPED {
             let module = format!("orders {typed}");
-            let generated = unit(&named(typed), &origin(typed, &module)).expect("generated");
+            let generated =
+                unit(&named(typed), &origin(typed, &module)).expect("the unit should be generated");
 
             let cargo = parsed(&generated.cargo, typed);
             let mut tables: Vec<&str> = cargo.keys().map(String::as_str).collect();
@@ -355,7 +365,8 @@ mod tests {
     /// written into.
     #[test]
     fn every_name_stays_in_the_literal_or_the_comment_it_is_written_into() {
-        let plain = unit(&named("Orders"), &origin("orders.bpmn", "orders")).expect("generated");
+        let plain = unit(&named("Orders"), &origin("orders.bpmn", "orders"))
+            .expect("the unit should be generated");
         // Its lines but the program's bytes, which are as many as its name's.
         let written = |text: &str| {
             let byte = |line: &str| line.trim_start().starts_with(|c: char| c.is_ascii_digit());
@@ -363,7 +374,7 @@ mod tests {
         };
         for typed in TYPED {
             let library = unit(&named(typed), &origin(typed, "orders"))
-                .expect("generated")
+                .expect("the unit should be generated")
                 .library;
             assert_eq!(
                 written(&library),
@@ -406,8 +417,9 @@ mod tests {
             ("con", "for a device"),
             ("LPT9", "for a device"),
         ] {
-            let refused = unit(&named("Orders"), &origin("orders.bpmn", module));
-            let refused = refused.expect_err(module);
+            let Err(refused) = unit(&named("Orders"), &origin("orders.bpmn", module)) else {
+                panic!("{module:?} should be refused");
+            };
             assert!(refused.contains(why), "{module:?}: {refused}");
             assert_eq!(refusal(module).as_deref(), Some(refused.as_str()));
         }
@@ -453,7 +465,7 @@ mod tests {
         }
         // The module entry names the library as the crate is named.
         let generated = unit(&named("Orders"), &origin("orders.bpmn", "Order \"flow\""));
-        let generated = generated.expect("generated");
+        let generated = generated.expect("the unit should be generated");
         let package = "\nname = \"order-flow\"\n";
         assert!(generated.cargo.contains(package), "{}", generated.cargo);
         let entry = "\nlibrary_path = \"order_flow\"\n";
@@ -480,7 +492,7 @@ mod tests {
                     .contains_key("workspace")
                     .then(|| (folder.to_path_buf(), manifest))
             })
-            .expect("the estate's root above the process capability")
+            .expect("the estate's root should stand above the process capability")
     }
 
     /// Open problem 248: the crate named `xmip-core-process` by its git URL
@@ -489,12 +501,13 @@ mod tests {
     /// estate's workspace resolves the package to, by path alone.
     #[test]
     fn the_crate_takes_the_process_capability_by_path_where_the_estate_resolves_it() {
-        let made = unit(&named("Orders"), &origin("orders.bpmn", "orders")).expect("generated");
+        let made = unit(&named("Orders"), &origin("orders.bpmn", "orders"))
+            .expect("the unit should be generated");
         let cargo = parsed(&made.cargo, "orders");
         let process = &cargo["dependencies"]["process"];
         let mut keys: Vec<&str> = process
             .as_table()
-            .expect("a table")
+            .expect("the dependency should be a table")
             .keys()
             .map(String::as_str)
             .collect();
@@ -512,7 +525,7 @@ mod tests {
         let (root, workspace) = estate_root();
         let entries = workspace["workspace"]["dependencies"]
             .as_table()
-            .expect("[workspace.dependencies]");
+            .expect("the root should hold [workspace.dependencies]");
         let mounted: Vec<PathBuf> = entries
             .iter()
             .filter(|(key, entry)| {
@@ -537,11 +550,13 @@ mod tests {
     #[test]
     fn cargo_resolves_the_generated_crate_outside_the_estate() {
         let folder = file::temporary::Folder::new("work-process-unit");
-        let made = unit(&named("Orders"), &origin("orders.bpmn", "orders")).expect("generated");
+        let made = unit(&named("Orders"), &origin("orders.bpmn", "orders"))
+            .expect("the unit should be generated");
         let manifest = folder.join("Cargo.toml");
-        std::fs::create_dir(folder.join("src")).expect("the crate's src");
-        std::fs::write(&manifest, &made.cargo).expect("Cargo.toml");
-        std::fs::write(folder.join("src/lib.rs"), &made.library).expect("src/lib.rs");
+        std::fs::create_dir(folder.join("src")).expect("the crate's src should be made");
+        std::fs::write(&manifest, &made.cargo).expect("the crate's Cargo.toml should be written");
+        std::fs::write(folder.join("src/lib.rs"), &made.library)
+            .expect("the crate's src/lib.rs should be written");
 
         // The cargo running this test, so the toolchain is the estate's.
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
@@ -551,7 +566,7 @@ mod tests {
             .arg(&manifest)
             .current_dir(&folder)
             .output()
-            .expect("cargo runs");
+            .expect("cargo should run");
         assert!(
             ran.status.success(),
             "cargo metadata: {}",

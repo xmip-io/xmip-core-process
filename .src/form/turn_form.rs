@@ -15,6 +15,10 @@ use crate::flow::{Act, Arrival, Declared, Event, Refused};
 use crate::instance::{Instance, Outcome};
 use crate::program::Work;
 
+/// A turn's answer: the Instance the turn left and its acts, or why it
+/// refused.
+pub type Answer = Result<(Instance, Vec<Act>), Refused>;
+
 impl Form for Declared {
     fn write(&self, out: &mut Vec<u8>) {
         field::text(out, &self.name);
@@ -169,7 +173,7 @@ pub fn read_turn(bytes: &[u8]) -> Result<(Instance, Event, i128), CodecError> {
 /// What a unit answers a turn with across the C ABI: the Instance as the
 /// turn left it and its acts, or why it refused.
 #[must_use]
-pub fn write_acts(answer: &Result<(Instance, Vec<Act>), Refused>) -> Vec<u8> {
+pub fn write_acts(answer: &Answer) -> Vec<u8> {
     let mut out = vec![FORM_VERSION];
     match answer {
         Ok((instance, acts)) => {
@@ -195,8 +199,7 @@ pub fn write_acts(answer: &Result<(Instance, Vec<Act>), Refused>) -> Vec<u8> {
 ///
 /// # Errors
 /// As [`super::read`].
-#[allow(clippy::type_complexity)]
-pub fn read_acts(bytes: &[u8]) -> Result<Result<(Instance, Vec<Act>), Refused>, CodecError> {
+pub fn read_acts(bytes: &[u8]) -> Result<Answer, CodecError> {
     let mut cursor = Cursor::new(bytes);
     opened(&mut cursor, FORM_VERSION, FORMS)?;
     let answer = match cursor.byte()? {

@@ -52,7 +52,7 @@ fn kept(nodes: Vec<Node>, scopes: Vec<Scope>, values: &[&str]) -> Compiled {
         sets: vec!["Order".into()],
         values: values.iter().map(|value| (*value).to_string()).collect(),
     })
-    .expect("holds together")
+    .expect("the program should hold together")
 }
 
 fn arrival(message: u128, values: &[(&str, &str)]) -> Event {
@@ -102,7 +102,7 @@ fn a_start_initializes_its_set_and_a_wait_takes_only_a_message_of_that_key() {
         Err(Refused::Unfit(_))
     );
     flow.advance(&mut instance, &keyed(1, "A1"), 0)
-        .expect("starts");
+        .expect("the arrival should start the instance");
     assert_eq!(instance.key(0), Some("A1"));
     assert_eq!(
         flow.advance(&mut instance, &keyed(2, "B7"), 0),
@@ -110,7 +110,7 @@ fn a_start_initializes_its_set_and_a_wait_takes_only_a_message_of_that_key() {
     );
     let acts = flow
         .advance(&mut instance, &keyed(3, "A1"), 0)
-        .expect("its key");
+        .expect("the keyed arrival should reach its instance");
     assert_eq!(acts, vec![Act::Ended(Outcome::Completed)]);
 }
 
@@ -134,7 +134,7 @@ fn a_call_then_a_publish_completes_in_two_turns() {
     let mut instance = Instance::new();
     let acts = flow
         .advance(&mut instance, &arrival(7, &[]), 0)
-        .expect("starts");
+        .expect("the arrival should start the instance");
     assert_matches!(
         acts.as_slice(),
         [Act::Work {
@@ -146,7 +146,7 @@ fn a_call_then_a_publish_completes_in_two_turns() {
     );
     let acts = flow
         .advance(&mut instance, &done(1, &[8]), 0)
-        .expect("goes on");
+        .expect("the done work should move the instance on");
     assert_eq!(
         acts,
         vec![Act::Publish { message: 8 }, Act::Ended(Outcome::Completed)]
@@ -172,12 +172,12 @@ fn a_wait_takes_the_next_message_and_one_nothing_waits_for_is_refused() {
     let mut instance = Instance::new();
     let started = flow
         .advance(&mut instance, &arrival(1, &[]), 0)
-        .expect("starts");
+        .expect("the arrival should start the instance");
     assert_eq!(started, [] as [Act; 0]);
     assert!(instance.waits_for_a_message());
     let acts = flow
         .advance(&mut instance, &arrival(2, &[]), 0)
-        .expect("taken");
+        .expect("the awaited arrival should be taken");
     assert_eq!(acts[0], Act::Publish { message: 2 });
     let mut busy = Instance::new();
     let flow = program(
@@ -195,7 +195,7 @@ fn a_wait_takes_the_next_message_and_one_nothing_waits_for_is_refused() {
         Vec::new(),
     );
     flow.advance(&mut busy, &arrival(1, &[]), 0)
-        .expect("starts");
+        .expect("the arrival should start the instance");
     let before = busy.clone();
     assert_eq!(
         flow.advance(&mut busy, &arrival(2, &[]), 0),
@@ -229,17 +229,17 @@ fn a_decision_takes_the_first_branch_that_holds_else_its_default_else_throws() {
     let mut big = Instance::new();
     let acts = decide(None)
         .advance(&mut big, &arrival(1, &[("Amount", "5000")]), 0)
-        .expect("runs");
+        .expect("the decision should run");
     assert_eq!(acts[0], Act::Publish { message: 1 });
     let mut small = Instance::new();
     let acts = decide(Some(3))
         .advance(&mut small, &arrival(1, &[("Amount", "5")]), 0)
-        .expect("runs");
+        .expect("the decision should run");
     assert_eq!(acts, vec![Act::Ended(Outcome::Completed)]);
     let mut none = Instance::new();
     let acts = decide(None)
         .advance(&mut none, &arrival(1, &[]), 0)
-        .expect("runs");
+        .expect("the decision should run");
     let [Act::Ended(Outcome::Failed { code, .. })] = acts.as_slice() else {
         panic!("{acts:?}");
     };
@@ -275,13 +275,15 @@ fn a_fork_runs_both_flows_and_the_join_goes_on_once_both_arrived() {
     let mut instance = Instance::new();
     let acts = flow
         .advance(&mut instance, &arrival(1, &[]), 0)
-        .expect("starts");
+        .expect("the arrival should start the instance");
     assert_eq!(acts.len(), 2, "both flows ask for their work: {acts:?}");
-    let acts = flow.advance(&mut instance, &done(2, &[2]), 0).expect("one");
+    let acts = flow
+        .advance(&mut instance, &done(2, &[2]), 0)
+        .expect("the first answer should advance the instance");
     assert!(acts.is_empty(), "the join waits: {acts:?}");
     let acts = flow
         .advance(&mut instance, &done(3, &[3]), 0)
-        .expect("both");
+        .expect("the second answer should advance the instance");
     assert_eq!(acts[0], Act::Publish { message: 3 });
     assert_eq!(acts[1], Act::Ended(Outcome::Completed));
 }
@@ -305,13 +307,15 @@ fn a_timer_is_due_in_the_ledger_and_wakes_its_flow_once_due() {
     );
     let mut instance = Instance::new();
     flow.advance(&mut instance, &arrival(1, &[]), 100)
-        .expect("starts");
+        .expect("the arrival should start the instance");
     assert_eq!(instance.next_due(), Some(100 + i128::from(SECOND)));
-    let early = flow.advance(&mut instance, &Event::Due, 50).expect("early");
+    let early = flow
+        .advance(&mut instance, &Event::Due, 50)
+        .expect("a turn before the timer is due should be answered");
     assert_eq!(early, [] as [Act; 0]);
     let acts = flow
         .advance(&mut instance, &Event::Due, 100 + i128::from(SECOND))
-        .expect("due");
+        .expect("the timer's turn should advance the instance");
     assert_eq!(acts[0], Act::Publish { message: 1 });
 }
 
@@ -344,20 +348,20 @@ fn a_boundary_timer_interrupts_its_wait_and_leads_on() {
     );
     let mut instance = Instance::new();
     flow.advance(&mut instance, &arrival(1, &[]), 0)
-        .expect("starts");
+        .expect("the arrival should start the instance");
     assert_eq!(instance.timers[0].owner, Owner::Scope(0));
     let acts = flow
         .advance(&mut instance, &Event::Due, i128::from(SECOND))
-        .expect("due");
+        .expect("the timer's turn should advance the instance");
     let [Act::Ended(Outcome::Failed { code, .. })] = acts.as_slice() else {
         panic!("{acts:?}");
     };
     assert_eq!(code, "late");
     let mut answered = Instance::new();
     flow.advance(&mut answered, &arrival(1, &[]), 0)
-        .expect("starts");
+        .expect("the arrival should start the instance");
     flow.advance(&mut answered, &arrival(2, &[]), 0)
-        .expect("answered in time");
+        .expect("the answer in time should advance the instance");
     assert!(
         answered.timers.is_empty(),
         "leaving the scope stops its timer"
@@ -399,20 +403,20 @@ fn an_error_boundary_catches_a_failed_call_by_its_code_as_try_and_catch() {
     };
     let mut caught = Instance::new();
     flow.advance(&mut caught, &arrival(1, &[]), 0)
-        .expect("starts");
+        .expect("the arrival should start the instance");
     let acts = flow
         .advance(&mut caught, &threw("declined"), 0)
-        .expect("caught");
+        .expect("the declined error should be caught");
     assert_eq!(
         acts,
         vec![Act::Publish { message: 1 }, Act::Ended(Outcome::Completed)]
     );
     let mut uncaught = Instance::new();
     flow.advance(&mut uncaught, &arrival(1, &[]), 0)
-        .expect("starts");
+        .expect("the arrival should start the instance");
     let acts = flow
         .advance(&mut uncaught, &threw("offline"), 0)
-        .expect("thrown");
+        .expect("the thrown error should be answered");
     assert_matches!(
         acts.as_slice(),
         [Act::Ended(Outcome::Failed { .. })],
@@ -440,12 +444,12 @@ fn a_batch_combines_by_count_or_once_its_time_is_due() {
     );
     let mut counted = Instance::new();
     flow.advance(&mut counted, &arrival(1, &[]), 0)
-        .expect("starts");
+        .expect("the arrival should start the instance");
     flow.advance(&mut counted, &arrival(2, &[]), 0)
-        .expect("one");
+        .expect("the first answer should advance the instance");
     let acts = flow
         .advance(&mut counted, &arrival(3, &[]), 0)
-        .expect("two");
+        .expect("the second answer should advance the instance");
     assert_eq!(
         acts,
         vec![Act::Combine {
@@ -455,15 +459,16 @@ fn a_batch_combines_by_count_or_once_its_time_is_due() {
     );
     let acts = flow
         .advance(&mut counted, &done(1, &[9]), 0)
-        .expect("combined");
+        .expect("the combined work should advance the instance");
     assert_eq!(acts[0], Act::Publish { message: 9 });
     let mut timed = Instance::new();
     flow.advance(&mut timed, &arrival(1, &[]), 0)
-        .expect("starts");
-    flow.advance(&mut timed, &arrival(2, &[]), 0).expect("one");
+        .expect("the arrival should start the instance");
+    flow.advance(&mut timed, &arrival(2, &[]), 0)
+        .expect("the first answer should advance the instance");
     let acts = flow
         .advance(&mut timed, &Event::Due, i128::from(SECOND))
-        .expect("due");
+        .expect("the timer's turn should advance the instance");
     assert_eq!(
         acts,
         vec![Act::Combine {
@@ -495,10 +500,10 @@ fn a_debatch_publishes_every_part_and_goes_on() {
     );
     let mut instance = Instance::new();
     flow.advance(&mut instance, &arrival(1, &[]), 0)
-        .expect("starts");
+        .expect("the arrival should start the instance");
     let acts = flow
         .advance(&mut instance, &done(1, &[4, 5]), 0)
-        .expect("split");
+        .expect("the split work should advance the instance");
     assert_eq!(
         acts,
         vec![
@@ -519,8 +524,7 @@ fn a_program_that_does_not_hold_together_is_refused_naming_its_node() {
         sets: Vec::new(),
         values: Vec::new(),
     })
-    .err()
-    .expect("refused");
+    .expect_err("the program should be refused");
     assert!(
         refused[0].contains("'start' leads to node 9"),
         "{refused:?}"
@@ -559,23 +563,33 @@ fn every_form_reads_back_as_it_was_written() {
     );
     let bytes = form::program(flow.program());
     assert_eq!(
-        &form::read::<Program>(&bytes).expect("reads"),
+        &form::read::<Program>(&bytes).expect("the written form should read back"),
         flow.program()
     );
     let mut instance = Instance::new();
     let event = arrival(1, &[("OrderNo", "A1")]);
-    let acts = flow.advance(&mut instance, &event, 3).expect("starts");
+    let acts = flow
+        .advance(&mut instance, &event, 3)
+        .expect("the arrival should start the instance");
     assert_eq!(instance.tokens[0].standing, Standing::Work);
     assert_eq!(
-        form::read::<Instance>(&form::instance(&instance)).expect("reads"),
+        form::read::<Instance>(&form::instance(&instance))
+            .expect("the written form should read back"),
         instance
     );
-    let (read, again, now) = read_turn(&write_turn(&instance, &event, 3)).expect("reads");
+    let (read, again, now) =
+        read_turn(&write_turn(&instance, &event, 3)).expect("the written form should read back");
     assert_eq!((read, again, now), (instance.clone(), event, 3));
     let answer = Ok((instance, acts));
-    assert_eq!(read_acts(&write_acts(&answer)).expect("reads"), answer);
+    assert_eq!(
+        read_acts(&write_acts(&answer)).expect("the written form should read back"),
+        answer
+    );
     let refused = Err(Refused::Unfit("why".into()));
-    assert_eq!(read_acts(&write_acts(&refused)).expect("reads"), refused);
+    assert_eq!(
+        read_acts(&write_acts(&refused)).expect("the written form should read back"),
+        refused
+    );
     let mut later = form::program(flow.program());
     later[0] = form::FORM_VERSION + 1;
     assert!(
@@ -637,12 +651,12 @@ fn values_the_instance_keeps_outlast_every_message_a_wait_takes() {
     );
     let mut instance = Instance::new();
     flow.advance(&mut instance, &arrival(1, &[("Quantity", "3")]), 0)
-        .expect("starts");
+        .expect("the arrival should start the instance");
     assert_eq!(instance.value("Ordered"), Some("3"));
     assert_eq!(instance.value("Delivered"), Some("0"));
     let acts = flow
         .advance(&mut instance, &arrival(2, &[("Quantity", "1")]), 0)
-        .expect("a part");
+        .expect("a part arrival should advance the instance");
     assert!(acts.is_empty(), "it loops back to its wait: {acts:?}");
     assert!(instance.waits_for_a_message());
     assert_eq!(instance.value("Delivered"), Some("1"));
@@ -658,7 +672,7 @@ fn values_the_instance_keeps_outlast_every_message_a_wait_takes() {
     );
     let acts = flow
         .advance(&mut instance, &arrival(3, &[("Quantity", "2")]), 0)
-        .expect("the rest");
+        .expect("the rest arrival should advance the instance");
     assert_eq!(
         acts,
         vec![Act::Publish { message: 3 }, Act::Ended(Outcome::Completed)]
@@ -672,7 +686,7 @@ fn a_value_that_cannot_be_computed_throws_no_value_naming_the_step_and_why() {
     let mut instance = Instance::new();
     let acts = flow
         .advance(&mut instance, &arrival(1, &[]), 0)
-        .expect("thrown");
+        .expect("the thrown error should be answered");
     let [Act::Ended(Outcome::Failed { code, reason })] = acts.as_slice() else {
         panic!("{acts:?}");
     };
@@ -697,8 +711,7 @@ fn a_program_keeping_what_it_does_not_declare_or_declaring_twice_is_refused() {
         sets: Vec::new(),
         values: vec!["Ordered".into(), "Ordered".into()],
     })
-    .err()
-    .expect("refused");
+    .expect_err("the program should be refused");
     for said in [
         "'start' keeps a value the design does not declare",
         "'start' keeps a value that",
@@ -713,12 +726,12 @@ fn an_instance_with_values_and_history_and_a_keep_read_back_as_written() {
     let flow = in_parts();
     let bytes = form::program(flow.program());
     assert_eq!(
-        &form::read::<Program>(&bytes).expect("reads"),
+        &form::read::<Program>(&bytes).expect("the written form should read back"),
         flow.program()
     );
     let mut instance = Instance::new();
     flow.advance(&mut instance, &arrival(1, &[("Quantity", "3")]), 0)
-        .expect("starts");
+        .expect("the arrival should start the instance");
     instance.handled(crate::instance::Handled {
         at_unix_nanos: 7,
         what: crate::instance::Handling::Started,
@@ -726,7 +739,8 @@ fn an_instance_with_values_and_history_and_a_keep_read_back_as_written() {
         journey: 11,
     });
     assert_eq!(
-        form::read::<Instance>(&form::instance(&instance)).expect("reads"),
+        form::read::<Instance>(&form::instance(&instance))
+            .expect("the written form should read back"),
         instance
     );
 }

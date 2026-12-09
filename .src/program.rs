@@ -279,11 +279,7 @@ impl Program {
                 }
             }
         }
-        if problems.is_empty() {
-            Ok(())
-        } else {
-            Err(problems)
-        }
+        problems.is_empty().ok_or(problems)
     }
 
     /// The scopes `node` stands in, innermost first.

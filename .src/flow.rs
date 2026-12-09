@@ -117,6 +117,7 @@ pub enum Refused {
 
 /// A unit compiled from a design: its program, its conditions and the
 /// values it keeps compiled once as it opens.
+#[derive(Debug)]
 pub struct Compiled {
     program: Program,
     declared: Declared,

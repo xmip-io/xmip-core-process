@@ -15,7 +15,10 @@
 //! unwound into the host; a program that does not hold together is refused
 //! as the module is created, `MALFORMED` with why in `last_error`.
 
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "the far side of the C boundary, each block with its SAFETY comment"
+)]
 
 use core::ffi::c_void;
 
@@ -28,6 +31,7 @@ use xmip_core_abi::ffi::{
 /// module's crate reaches them.
 pub use xmip_core_abi::{ffi::status, guarded};
 
+use crate::ProcessError;
 use crate::flow::{Compiled, Flow};
 use crate::form::{self, read_turn, write_acts};
 
@@ -58,11 +62,11 @@ struct State {
 ///
 /// # Errors
 /// The bytes are no program, or the program does not hold together.
-pub fn compiled(program: &[u8]) -> Result<Box<dyn Flow>, String> {
-    let program = form::read(program).map_err(|why| why.to_string())?;
+pub fn compiled(program: &[u8]) -> Result<Box<dyn Flow>, ProcessError> {
+    let program = form::read(program).map_err(|why| ProcessError::new(why.to_string()))?;
     Compiled::new(program)
         .map(|compiled| Box::new(compiled) as Box<dyn Flow>)
-        .map_err(|problems| problems.join("; "))
+        .map_err(|problems| ProcessError::new(problems.join("; ")))
 }
 
 /// The entry point's body. [`export_work_process!`](crate::export_work_process)
@@ -75,7 +79,7 @@ pub fn compiled(program: &[u8]) -> Result<Box<dyn Flow>, String> {
 pub unsafe fn create(
     host: *const c_void,
     out: *mut c_void,
-    flow: Result<Box<dyn Flow>, String>,
+    flow: Result<Box<dyn Flow>, ProcessError>,
     identity: Identity,
 ) -> i32 {
     let (host, out) = (host.cast::<Host>(), out.cast::<Module>());

@@ -41,3 +41,10 @@ pub use design::{DEFAULT_FORMAT, DesignFormat, LocalResources, NoResources, Refu
 pub use flow::{Act, Arrival, Compiled, Declared, Event, Flow, Refused};
 pub use instance::{Handled, Handling, Instance, Outcome, State};
 pub use program::{Program, Step};
+
+xcore::declare_error!(
+    /// The process capability's own failure: a unit's program that does not
+    /// hold together, or a resource a design names that is not given beside
+    /// it.
+    ProcessError
+);

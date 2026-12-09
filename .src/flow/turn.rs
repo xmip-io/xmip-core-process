@@ -101,11 +101,11 @@ impl<'a> Turn<'a> {
         match self.step(node) {
             Step::Wait { next } => {
                 self.current(arrival);
-                self.go(index, next, now);
+                self.go(index, *next, now);
             }
             Step::Batch { most, .. } => {
                 self.state.batch.push(arrival.message);
-                if self.state.batch.len() >= usize::try_from(most).unwrap_or(usize::MAX) {
+                if self.state.batch.len() >= usize::try_from(*most).unwrap_or(usize::MAX) {
                     self.combine(index, node);
                 }
             }
@@ -131,14 +131,14 @@ impl<'a> Turn<'a> {
                         message: part.message,
                     });
                 }
-                self.go(index, next, now);
+                self.go(index, *next, now);
             }
             Step::Call { next, .. } | Step::Batch { next, .. } => {
                 if let Some(first) = made.first() {
                     self.current(first);
                 }
                 self.state.batch.clear();
-                self.go(index, next, now);
+                self.go(index, *next, now);
             }
             _ => {
                 return Err(Refused::Unfit(format!(
@@ -165,8 +165,8 @@ impl<'a> Turn<'a> {
             return;
         };
         match self.step(node) {
-            Step::Timer { next, .. } => self.go(index, next, now),
-            Step::Batch { next, .. } if self.state.batch.is_empty() => self.go(index, next, now),
+            Step::Timer { next, .. } => self.go(index, *next, now),
+            Step::Batch { next, .. } if self.state.batch.is_empty() => self.go(index, *next, now),
             Step::Batch { .. } => self.combine(index, node),
             _ => {}
         }
@@ -214,35 +214,35 @@ impl<'a> Turn<'a> {
                     let message = self.state.message.unwrap_or_default();
                     self.acts.push(Act::Publish { message });
                 }
-                self.go(index, next, now);
+                self.go(index, *next, now);
             }
-            Step::Keep { values, next } => self.keep((index, node), &values, next),
+            Step::Keep { values, next } => self.keep((index, node), values, *next),
             Step::Call { work, .. } => {
                 self.state.tokens[index].standing = Standing::Work;
                 let message = self.state.message.unwrap_or_default();
                 self.acts.push(Act::Work {
                     node,
-                    work,
+                    work: work.clone(),
                     message,
                 });
             }
             Step::Wait { .. } => self.state.tokens[index].standing = Standing::Message,
             Step::Batch { within, .. } => {
                 self.state.tokens[index].standing = Standing::Message;
-                if let Some(due) = within {
+                if let Some(due) = *within {
                     self.timer(Owner::Node(node), due, now);
                 }
             }
             Step::Timer { due, .. } => {
                 self.state.tokens[index].standing = Standing::Timer;
-                self.timer(Owner::Node(node), due, now);
+                self.timer(Owner::Node(node), *due, now);
             }
             Step::Decide {
                 branches,
                 otherwise,
-            } => self.decide(index, node, &branches, otherwise, now),
+            } => self.decide(index, node, branches, *otherwise, now),
             Step::Fork { next } => {
-                let mut leads = next.into_iter();
+                let mut leads = next.iter().copied();
                 if let Some(first) = leads.next() {
                     self.go(index, first, now);
                 }
@@ -253,12 +253,12 @@ impl<'a> Turn<'a> {
             Step::Join { from, next } => {
                 self.state.tokens.remove(index);
                 let arrived = self.joined(node);
-                if arrived >= from {
+                if arrived >= *from {
                     self.state.joins.retain(|(join, _)| *join != node);
-                    self.add(next, now);
+                    self.add(*next, now);
                 }
             }
-            Step::End { ending } => self.end(index, node, &ending),
+            Step::End { ending } => self.end(index, node, ending),
         }
     }
 
@@ -359,13 +359,14 @@ impl<'a> Turn<'a> {
         self.state.read.clone_from(&arrival.values);
     }
 
-    fn step(&self, node: u32) -> Step {
-        self.program.node(node).map_or(
-            Step::End {
-                ending: Ending::Flow,
-            },
-            |node| node.step.clone(),
-        )
+    /// The step at `node`, borrowed from the program, never the turn: a
+    /// flow's end where there is none.
+    fn step(&self, node: u32) -> &'a Step {
+        static FLOW_END: Step = Step::End {
+            ending: Ending::Flow,
+        };
+        let program = self.program;
+        program.node(node).map_or(&FLOW_END, |node| &node.step)
     }
 
     fn id(&self, node: u32) -> &str {
@@ -377,7 +378,7 @@ impl<'a> Turn<'a> {
     /// the Instance ended where no flow is left.
     pub(super) fn finish(mut self) -> (Instance, Vec<Act>) {
         let program = self.program;
-        let tokens = self.state.tokens.clone();
+        let tokens = &self.state.tokens;
         self.state.timers.retain(|timer| match timer.owner {
             Owner::Scope(scope) => tokens
                 .iter()

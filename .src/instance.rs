@@ -281,7 +281,8 @@ impl Instance {
         if self.history.len() > MOST_HISTORY {
             let over = self.history.len() - MOST_HISTORY;
             self.history.drain(..over);
-            self.earlier += u64::try_from(over).unwrap_or(u64::MAX);
+            let over = u64::try_from(over).unwrap_or(u64::MAX);
+            self.earlier = self.earlier.saturating_add(over);
         }
     }
 
