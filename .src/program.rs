@@ -9,6 +9,9 @@
 //! and nothing else. It is kept in its binary form ([`crate::form`]) inside
 //! the Work Process unit a node loads, read once as the unit opens.
 
+use std::borrow::Cow;
+use std::slice;
+
 use assign::Assignment;
 use expression::{Computed, Expression, Value};
 
@@ -104,7 +107,7 @@ pub enum Work {
 
 /// A call to a compiled unit: the `[[modules]]` entry holding it, the unit
 /// as that module's manifest names it, and what the call gives.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Call {
     pub module: String,
     pub unit: String,
@@ -122,7 +125,7 @@ pub struct Keep {
 
 /// One branch of a [`Step::Decide`]: its condition, in Xmip's expression
 /// language, and where it leads.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Branch {
     pub condition: String,
     pub next: u32,
@@ -149,7 +152,7 @@ pub enum Ending {
 }
 
 /// A scope: what interrupts the steps standing in it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scope {
     pub id: String,
     pub parent: Option<u32>,
@@ -174,9 +177,10 @@ pub struct Timeout {
 }
 
 impl Step {
-    /// Every node this step may lead to.
+    /// Every node this step may lead to: borrowed from the step, made only
+    /// for a decision's branches and default.
     #[must_use]
-    pub fn leads(&self) -> Vec<u32> {
+    pub fn leads(&self) -> Cow<'_, [u32]> {
         match self {
             Self::Start { next }
             | Self::Call { next, .. }
@@ -185,7 +189,7 @@ impl Step {
             | Self::Wait { next }
             | Self::Batch { next, .. }
             | Self::Timer { next, .. }
-            | Self::Join { next, .. } => vec![*next],
+            | Self::Join { next, .. } => Cow::Borrowed(slice::from_ref(next)),
             Self::Decide {
                 branches,
                 otherwise,
@@ -194,8 +198,8 @@ impl Step {
                 .map(|branch| branch.next)
                 .chain(*otherwise)
                 .collect(),
-            Self::Fork { next } => next.clone(),
-            Self::End { .. } => Vec::new(),
+            Self::Fork { next } => Cow::Borrowed(next),
+            Self::End { .. } => Cow::Borrowed(&[]),
         }
     }
 }
@@ -229,7 +233,7 @@ impl Program {
             if node.set.is_some_and(|set| set as usize >= self.sets.len()) {
                 problems.push(named("follows a Correlation that is not there"));
             }
-            for next in node.step.leads() {
+            for &next in node.step.leads().iter() {
                 if next >= nodes {
                     problems.push(named(&format!("leads to node {next}, which is not there")));
                 }
@@ -279,11 +283,7 @@ impl Program {
                 }
             }
         }
-        if problems.is_empty() {
-            Ok(())
-        } else {
-            Err(problems)
-        }
+        problems.is_empty().ok_or(problems)
     }
 
     /// The scopes `node` stands in, innermost first.

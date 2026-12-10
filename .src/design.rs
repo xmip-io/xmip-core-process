@@ -15,6 +15,7 @@
 //! else, and a location naming a network resource is refused in words
 //! ([`remote`]) before anything is asked. No format opens a connection.
 
+use crate::ProcessError;
 use crate::program::Program;
 
 /// The format a design is read as where it names none.
@@ -41,16 +42,19 @@ pub trait LocalResources {
     ///
     /// # Errors
     /// Why it is not there, in words.
-    fn read(&self, location: &str) -> Result<String, String>;
+    fn read(&self, location: &str) -> Result<String, ProcessError>;
 }
 
 /// No document beside the design: what a design compiled from text alone
 /// reads.
+#[derive(Debug)]
 pub struct NoResources;
 
 impl LocalResources for NoResources {
-    fn read(&self, location: &str) -> Result<String, String> {
-        Err(format!("'{location}' is not given beside the design"))
+    fn read(&self, location: &str) -> Result<String, ProcessError> {
+        Err(ProcessError::new(format!(
+            "'{location}' is not given beside the design"
+        )))
     }
 }
 

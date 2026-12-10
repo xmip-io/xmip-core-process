@@ -117,6 +117,7 @@ pub enum Refused {
 
 /// A unit compiled from a design: its program, its conditions and the
 /// values it keeps compiled once as it opens.
+#[derive(Debug)]
 pub struct Compiled {
     program: Program,
     declared: Declared,
@@ -190,14 +191,17 @@ impl Flow for Compiled {
         if instance.ended.is_some() {
             return Err(Refused::Ended);
         }
+        let turns = instance.turns.checked_add(1).ok_or_else(|| {
+            Refused::Unfit("the Instance has taken every turn its count holds".to_string())
+        })?;
         let state = instance.clone();
         let compiled = (self.conditions.as_slice(), self.computations.as_slice());
         let mut turn = turn::Turn::new(&self.program, compiled, state, now_unix_nanos);
         turn.take(event, now_unix_nanos)?;
         turn.run(now_unix_nanos);
-        let (state, acts) = turn.finish();
+        let (state, acts) = turn.finish()?;
         *instance = state;
-        instance.turns += 1;
+        instance.turns = turns;
         Ok(acts)
     }
 }

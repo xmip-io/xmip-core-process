@@ -20,7 +20,7 @@
 pub const MOST_HISTORY: usize = 64;
 
 /// One Instance of a Work Process.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Instance {
     /// Its key in each Correlation it has taken a Message by, by the
     /// set's number: what a later Message of the set must carry to be
@@ -281,7 +281,8 @@ impl Instance {
         if self.history.len() > MOST_HISTORY {
             let over = self.history.len() - MOST_HISTORY;
             self.history.drain(..over);
-            self.earlier += u64::try_from(over).unwrap_or(u64::MAX);
+            let over = u64::try_from(over).unwrap_or(u64::MAX);
+            self.earlier = self.earlier.saturating_add(over);
         }
     }
 
