@@ -14,6 +14,7 @@
 //! ([`crate::export`]), and the runtime never knows which, nor which design
 //! format a program was drawn in.
 
+mod completion;
 #[cfg(test)]
 mod tests;
 mod turn;
@@ -27,6 +28,11 @@ use crate::program::{Program, Step, Work};
 
 /// A Work Process unit, advanced a turn at a time.
 pub trait Flow: Send + Sync {
+    /// An expected finish supported by the remaining path, or none where it is unknown.
+    /// Read-only; a next timer alone does not establish a completion time.
+    fn expected_completion(&self, _instance: &Instance, _now_unix_nanos: i128) -> Option<i128> {
+        None
+    }
     /// What the runtime reads before a turn: its name, the correlation
     /// sets it follows and every name its decisions read.
     fn declared(&self) -> &Declared;
@@ -178,6 +184,9 @@ impl Compiled {
 }
 
 impl Flow for Compiled {
+    fn expected_completion(&self, instance: &Instance, now_unix_nanos: i128) -> Option<i128> {
+        completion::expected(&self.program, instance, now_unix_nanos)
+    }
     fn declared(&self) -> &Declared {
         &self.declared
     }

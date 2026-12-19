@@ -40,7 +40,7 @@ use crate::form::{self, read_turn, write_acts};
 /// The work process table's version this export implements.
 pub const TRAIT_MAJOR: u32 = 1;
 /// See [`TRAIT_MAJOR`].
-pub const TRAIT_MINOR: u32 = 0;
+pub const TRAIT_MINOR: u32 = 1;
 
 /// What the descriptor names the trait by.
 pub const MODULE: &str = "work-process";
@@ -201,6 +201,7 @@ const fn table() -> WorkProcessVtable {
         },
         declared: Some(declared),
         advance: Some(advance),
+        expected_completion: Some(expected_completion),
     }
 }
 
@@ -210,6 +211,36 @@ unsafe extern "C" fn configure(_: *mut c_void, _: Str<'_>) -> i32 {
 
 unsafe extern "C" fn lifecycle(_: *mut c_void) -> i32 {
     status::OK
+}
+
+unsafe extern "C" fn expected_completion(
+    state: *mut c_void,
+    instance: Slice<'_>,
+    now_unix_nanos: i64,
+    out_unix_nanos: *mut i64,
+) -> i32 {
+    if state.is_null() || out_unix_nanos.is_null() || instance.ptr.is_null() {
+        return status::INVALID;
+    }
+    guarded(status::PANIC, || {
+        // SAFETY: the live module's state is lent for this call.
+        let state = unsafe { &*state.cast::<State>() };
+        // SAFETY: the Instance bytes are lent for this call.
+        let bytes = unsafe { core::slice::from_raw_parts(instance.ptr, instance.len) };
+        let Ok(instance) = form::read::<crate::Instance>(bytes) else {
+            return status::MALFORMED;
+        };
+        let Some(expected) = state
+            .flow
+            .expected_completion(&instance, i128::from(now_unix_nanos))
+            .and_then(|expected| i64::try_from(expected).ok())
+        else {
+            return status::NOT_FOUND;
+        };
+        // SAFETY: out_unix_nanos is non-null and is the caller's writable output.
+        unsafe { *out_unix_nanos = expected };
+        status::OK
+    })
 }
 
 unsafe extern "C" fn declared(state: *mut c_void, out: *mut Slice<'_>) -> i32 {

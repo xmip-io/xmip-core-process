@@ -44,6 +44,11 @@ day it is a compiled piece executed when called upon.*
   `no-value` and a unit's own codes). A decision and a value kept read the
   Instance's own values by the names the program declares, and the current
   Message's by any other (ADR-0066, amendment 2026-11-25).
+  `Flow::expected_completion` is read-only and optional. The compiled engine
+  supports terminal timers with no further work or external waits, and returns
+  unknown for other remaining paths. Work Process trait ABI 1.1 carries this
+  callback; units and their runtime must be rebuilt together. Stored Instance
+  forms are unchanged (ADR-0066, amendment 2026-12-18).
 - **`instance`** — an Instance's state: where its flows stand, its timers,
   the current Message and what was read of it, its own values kept across
   every Message, how it ended, and its history of Messages, the newest 64,
