@@ -529,9 +529,19 @@ fn a_batch_combines_by_count_or_once_its_time_is_due() {
         .expect("the arrival should start the instance");
     flow.advance(&mut timed, &arrival(2, &[]), 0)
         .expect("the first answer should advance the instance");
+    let allocation = timed.batch.as_ptr();
+    let early = flow
+        .advance(&mut timed, &Event::Due, 1)
+        .expect("before timeout");
+    assert_eq!(early, Vec::<Act>::new());
+    assert_eq!(timed.batch.as_ptr(), allocation);
     let acts = flow
         .advance(&mut timed, &Event::Due, i128::from(SECOND))
         .expect("the timer's turn should advance the instance");
+    let [Act::Combine { messages, .. }] = acts.as_slice() else {
+        panic!("expected timer Combine")
+    };
+    assert_eq!(messages.as_ptr(), allocation);
     assert_eq!(
         acts,
         vec![Act::Combine {
@@ -564,9 +574,17 @@ fn a_debatch_publishes_every_part_and_goes_on() {
     let mut instance = Instance::new();
     flow.advance(&mut instance, &arrival(1, &[]), 0)
         .expect("the arrival should start the instance");
+    assert!(flow.publishes_debatch(1));
+    assert!(!flow.publishes_debatch(0));
+    let mut streamed = instance.clone();
+    let remaining = flow
+        .advance(&mut streamed, &done(1, &[]), 0)
+        .expect("streamed completion");
     let acts = flow
         .advance(&mut instance, &done(1, &[4, 5]), 0)
         .expect("the split work should advance the instance");
+    assert_eq!(streamed, instance);
+    assert_eq!(remaining, acts[2..]);
     assert_eq!(
         acts,
         vec![

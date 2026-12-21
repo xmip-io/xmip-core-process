@@ -37,6 +37,14 @@ pub trait Flow: Send + Sync {
     /// sets it follows and every name its decisions read.
     fn declared(&self) -> &Declared;
 
+    /// Whether a successful Debatch at this node simply publishes each
+    /// child in order before the next acts. In that case the caller may
+    /// supply an empty Done and publish the children itself on acceptance.
+    /// Other flows always receive their complete event.
+    fn publishes_debatch(&self, _node: u32) -> bool {
+        false
+    }
+
     /// One turn of `instance` on `event`, at `now_unix_nanos`.
     ///
     /// # Errors
@@ -184,6 +192,18 @@ impl Compiled {
 }
 
 impl Flow for Compiled {
+    fn publishes_debatch(&self, node: u32) -> bool {
+        self.program.node(node).is_some_and(|node| {
+            matches!(
+                node.step,
+                Step::Call {
+                    work: Work::Debatch(_),
+                    ..
+                }
+            )
+        })
+    }
+
     fn expected_completion(&self, instance: &Instance, now_unix_nanos: i128) -> Option<i128> {
         completion::expected(&self.program, instance, now_unix_nanos)
     }
@@ -203,11 +223,10 @@ impl Flow for Compiled {
         let turns = instance.turns.checked_add(1).ok_or_else(|| {
             Refused::Unfit("the Instance has taken every turn its count holds".to_string())
         })?;
-        // A lone Batch wait either rejects the key before any mutation or
-        // appends one member and stays waiting (possibly for Combine).
-        // No other token can run and fail after the append.
-        let collecting =
-            matches!(event, Event::Arrived(_)) && turn::collecting(&self.program, instance);
+        // A lone Batch may append or combine without running another step.
+        // An empty timeout can advance the flow, and competing timers can
+        // interrupt it, so both still require the usual rollback state.
+        let collecting = turn::collecting(&self.program, instance, event);
         let state = if collecting {
             std::mem::take(instance)
         } else {

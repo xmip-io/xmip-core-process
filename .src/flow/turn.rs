@@ -40,11 +40,20 @@ pub(super) struct Turn<'a> {
     refused: Option<Refused>,
 }
 
-pub(super) fn collecting(program: &Program, instance: &Instance) -> bool {
+pub(super) fn collecting(program: &Program, instance: &Instance, event: &Event) -> bool {
     let [token] = instance.tokens.as_slice() else {
         return false;
     };
-    token.standing == Standing::Message
+    let eligible = match event {
+        Event::Arrived(_) => true,
+        Event::Due => {
+            !instance.batch.is_empty()
+                && matches!(instance.timers.as_slice(), [timer] if timer.owner == Owner::Node(token.at))
+        }
+        _ => false,
+    };
+    eligible
+        && token.standing == Standing::Message
         && program
             .node(token.at)
             .is_some_and(|node| matches!(node.step, Step::Batch { .. }))
