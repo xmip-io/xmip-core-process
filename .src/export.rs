@@ -29,7 +29,7 @@ use xmip_core_abi::ffi::{
     Host, Module, Slice, Str, VtableHeader, WireDescriptor, WorkProcessVtable,
 };
 /// The boundary's statuses and its one panic guard (specification section
-/// 6), here so the entry point [`export_work_process!`] writes in a
+/// 6), here so the entry point [`export_work_process!`](crate::export_work_process!) writes in a
 /// module's crate reaches them.
 pub use xmip_core_abi::{ffi::status, guarded};
 
