@@ -10,6 +10,19 @@ use std::assert_matches;
 
 const SECOND: u64 = 1_000_000_000;
 
+#[test]
+fn rewriting_a_checkpoint_reuses_the_buffer_and_discards_old_batch_members() {
+    let mut instance = Instance::new();
+    instance.batch = (1..=4096).collect();
+    let buffer = form::instance(&instance);
+    let allocation = buffer.as_ptr();
+    instance.batch.truncate(1);
+    let next = form::rewrite_instance(&instance, buffer);
+    assert_eq!(allocation, next.as_ptr());
+    assert_eq!(next, form::written(&instance));
+    assert_eq!(form::read::<Instance>(&next).expect("checkpoint"), instance);
+}
+
 fn node(id: &str, step: Step) -> Node {
     Node {
         id: id.to_string(),

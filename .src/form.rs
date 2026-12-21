@@ -55,7 +55,15 @@ pub fn program(program: &Program) -> Vec<u8> {
 /// An Instance's form.
 #[must_use]
 pub fn instance(instance: &Instance) -> Vec<u8> {
-    written(instance)
+    rewrite_instance(instance, Vec::new())
+}
+
+/// Reuse the preceding checkpoint while writing exactly the same Instance form.
+#[must_use]
+pub fn rewrite_instance(instance: &Instance, mut buffer: Vec<u8>) -> Vec<u8> {
+    buffer.clear();
+    numbered(&mut buffer, FORM_VERSION, instance);
+    buffer
 }
 
 pub(crate) fn number(out: &mut Vec<u8>, value: u32) {
