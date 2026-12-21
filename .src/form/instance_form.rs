@@ -28,6 +28,20 @@ pub(super) fn read_keys(cursor: &mut Cursor<'_>) -> Result<Vec<(u32, String)>, C
 
 impl Form for Instance {
     fn write(&self, out: &mut Vec<u8>) {
+        self.write_head(out);
+        field::many(out, &self.batch, |out, message| {
+            out.u128_be(*message);
+        });
+        self.write_tail(out);
+    }
+
+    fn read(cursor: &mut Cursor<'_>) -> Result<Self, CodecError> {
+        Self::read_with(cursor, |cursor| field::read_many(cursor, Cursor::u128_be))
+    }
+}
+
+impl Instance {
+    pub(super) fn write_head(&self, out: &mut Vec<u8>) {
         keys(out, &self.keys);
         field::many(out, &self.tokens, |out, token| {
             number(out, token.at);
@@ -52,9 +66,9 @@ impl Form for Instance {
             number(out, at);
             out.i128_be(timer.due_unix_nanos);
         });
-        field::many(out, &self.batch, |out, message| {
-            out.u128_be(*message);
-        });
+    }
+
+    pub(super) fn write_tail(&self, out: &mut Vec<u8>) {
         field::optional(out, self.message, |out, message| {
             out.u128_be(message);
         });
@@ -68,7 +82,10 @@ impl Form for Instance {
         out.i128_be(self.started_unix_nanos);
     }
 
-    fn read(cursor: &mut Cursor<'_>) -> Result<Self, CodecError> {
+    pub(super) fn read_with<'a>(
+        cursor: &mut Cursor<'a>,
+        members: impl FnOnce(&mut Cursor<'a>) -> Result<Vec<u128>, CodecError>,
+    ) -> Result<Self, CodecError> {
         Ok(Self {
             keys: read_keys(cursor)?,
             tokens: field::read_many(cursor, |cursor| {
@@ -98,7 +115,7 @@ impl Form for Instance {
                     due_unix_nanos: cursor.i128_be()?,
                 })
             })?,
-            batch: field::read_many(cursor, Cursor::u128_be)?,
+            batch: members(cursor)?,
             message: field::read_optional(cursor, Cursor::u128_be)?,
             read: read_pairs(cursor)?,
             values: read_pairs(cursor)?,

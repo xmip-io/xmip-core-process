@@ -32,6 +32,7 @@ pub(super) struct Turn<'a> {
     conditions: &'a [Vec<Expression>],
     computations: &'a [Vec<Computed>],
     state: Instance,
+    previous: usize,
     acts: Vec<Act>,
     /// When the turn is taken: what a timer it starts is due after.
     now: i128,
@@ -40,14 +41,19 @@ pub(super) struct Turn<'a> {
     refused: Option<Refused>,
 }
 
-pub(super) fn collecting(program: &Program, instance: &Instance, event: &Event) -> bool {
+pub(super) fn collecting(
+    program: &Program,
+    instance: &Instance,
+    event: &Event,
+    previous: usize,
+) -> bool {
     let [token] = instance.tokens.as_slice() else {
         return false;
     };
     let eligible = match event {
         Event::Arrived(_) => true,
         Event::Due => {
-            !instance.batch.is_empty()
+            (previous != 0 || !instance.batch.is_empty())
                 && matches!(instance.timers.as_slice(), [timer] if timer.owner == Owner::Node(token.at))
         }
         _ => false,
@@ -69,12 +75,14 @@ impl<'a> Turn<'a> {
         (conditions, computations): (&'a [Vec<Expression>], &'a [Vec<Computed>]),
         state: Instance,
         now: i128,
+        previous: usize,
     ) -> Self {
         Self {
             program,
             conditions,
             computations,
             state,
+            previous,
             acts: Vec::new(),
             now,
             refused: None,
@@ -132,7 +140,9 @@ impl<'a> Turn<'a> {
             }
             Step::Batch { most, .. } => {
                 self.state.batch.push(arrival.message);
-                if self.state.batch.len() >= usize::try_from(*most).unwrap_or(usize::MAX) {
+                if self.previous + self.state.batch.len()
+                    >= usize::try_from(*most).unwrap_or(usize::MAX)
+                {
                     self.combine(index, node);
                 }
             }
@@ -193,7 +203,9 @@ impl<'a> Turn<'a> {
         };
         match self.step(node) {
             Step::Timer { next, .. } => self.go(index, *next, now),
-            Step::Batch { next, .. } if self.state.batch.is_empty() => self.go(index, *next, now),
+            Step::Batch { next, .. } if self.previous == 0 && self.state.batch.is_empty() => {
+                self.go(index, *next, now);
+            }
             Step::Batch { .. } => self.combine(index, node),
             _ => {}
         }

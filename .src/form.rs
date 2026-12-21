@@ -6,7 +6,9 @@
 //! `xmip-core-library-codec`'s one binary form, written with its fields, as
 //! a Message's and a Journey's forms are.
 
+mod checkpoint;
 mod instance_form;
+pub use checkpoint::Checkpoint;
 mod program_form;
 mod turn_form;
 

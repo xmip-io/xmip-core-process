@@ -438,6 +438,55 @@ fn an_error_boundary_catches_a_failed_call_by_its_code_as_try_and_catch() {
 }
 
 #[test]
+fn checkpoint_members_stream_on_count_or_timeout_and_restore_after_partial_consumption() {
+    let flow = program(
+        vec![
+            node("start", Step::Start { next: 1 }),
+            node(
+                "Collect",
+                Step::Batch {
+                    most: 129,
+                    within: Some(Due::After { nanos: SECOND }),
+                    next: 2,
+                },
+            ),
+            node("end", end()),
+        ],
+        Vec::new(),
+    );
+    let mut full = Instance::new();
+    flow.advance(&mut full, &arrival(1, &[]), 0).expect("start");
+    let mut bytes = form::instance(&full);
+    for id in 2..=129 {
+        let (mut saved, mut current) = form::Checkpoint::open(bytes).expect("checkpoint");
+        assert_eq!(current.batch, Vec::<u128>::new());
+        let next = arrival(id, &[]);
+        let acts = flow
+            .advance_checkpoint(&mut current, &mut saved, &next, 0)
+            .expect("append");
+        assert_eq!(current.batch, vec![id]);
+        assert_eq!(acts, flow.advance(&mut full, &next, 0).expect("reference"));
+        bytes = saved.finish(&current);
+        assert_eq!(bytes, form::instance(&full));
+    }
+    for (event, last) in [(Event::Due, 129), (arrival(130, &[]), 130)] {
+        let (mut saved, mut current) = form::Checkpoint::open(bytes.clone()).expect("read");
+        let acts = flow
+            .advance_checkpoint(&mut current, &mut saved, &event, i128::from(SECOND))
+            .expect("combine");
+        let [Act::Combine { messages, .. }] = acts.as_slice() else {
+            panic!("expected Combine")
+        };
+        assert!(saved.members().chain(messages.iter().copied()).eq(2..=last));
+        let restored = saved.rollback().expect("restore");
+        assert_eq!(saved.members().next(), Some(2));
+        let again = saved.rollback().expect("retry");
+        assert_eq!(again, restored);
+        assert_eq!(saved.finish(&again), bytes);
+    }
+}
+
+#[test]
 fn a_waiting_batch_reuses_its_member_list_and_rejects_another_key_intact() {
     let mut start = node("start", Step::Start { next: 1 });
     start.set = Some(0);

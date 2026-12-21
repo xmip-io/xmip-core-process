@@ -45,6 +45,23 @@ pub trait Flow: Send + Sync {
         false
     }
 
+    /// Advance with previous Batch IDs held in the checkpoint. Ordinary
+    /// flows receive the full Instance. A streaming Combine consumes the
+    /// checkpoint's members before the IDs in the act.
+    ///
+    /// # Errors
+    /// As for [`Flow::advance`].
+    fn advance_checkpoint(
+        &self,
+        instance: &mut Instance,
+        checkpoint: &mut crate::form::Checkpoint,
+        event: &Event,
+        now: i128,
+    ) -> Result<Vec<Act>, Refused> {
+        checkpoint.expand(instance);
+        self.advance(instance, event, now)
+    }
+
     /// One turn of `instance` on `event`, at `now_unix_nanos`.
     ///
     /// # Errors
@@ -217,6 +234,33 @@ impl Flow for Compiled {
         event: &Event,
         now_unix_nanos: i128,
     ) -> Result<Vec<Act>, Refused> {
+        self.advance_with(instance, event, now_unix_nanos, 0)
+    }
+
+    fn advance_checkpoint(
+        &self,
+        instance: &mut Instance,
+        checkpoint: &mut crate::form::Checkpoint,
+        event: &Event,
+        now: i128,
+    ) -> Result<Vec<Act>, Refused> {
+        if checkpoint.count() != 0
+            && !turn::collecting(&self.program, instance, event, checkpoint.count())
+        {
+            checkpoint.expand(instance);
+        }
+        self.advance_with(instance, event, now, checkpoint.count())
+    }
+}
+
+impl Compiled {
+    fn advance_with(
+        &self,
+        instance: &mut Instance,
+        event: &Event,
+        now_unix_nanos: i128,
+        previous: usize,
+    ) -> Result<Vec<Act>, Refused> {
         if instance.ended.is_some() {
             return Err(Refused::Ended);
         }
@@ -226,14 +270,14 @@ impl Flow for Compiled {
         // A lone Batch may append or combine without running another step.
         // An empty timeout can advance the flow, and competing timers can
         // interrupt it, so both still require the usual rollback state.
-        let collecting = turn::collecting(&self.program, instance, event);
+        let collecting = turn::collecting(&self.program, instance, event, previous);
         let state = if collecting {
             std::mem::take(instance)
         } else {
             instance.clone()
         };
         let compiled = (self.conditions.as_slice(), self.computations.as_slice());
-        let mut turn = turn::Turn::new(&self.program, compiled, state, now_unix_nanos);
+        let mut turn = turn::Turn::new(&self.program, compiled, state, now_unix_nanos, previous);
         if let Err(why) = turn.take(event, now_unix_nanos) {
             if collecting {
                 *instance = turn.into_state();
