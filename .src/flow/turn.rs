@@ -1,15 +1,15 @@
 //! One turn of a compiled program: the event taken, then every flow that
 //! can go on run until each waits or ends (`super::Flow::advance`).
 
-use expression::{Computed, Expression, Truth};
+use expression::{Computed, Expression};
 
+mod branch;
 mod kept;
 mod scopes;
 
 use super::{Act, Arrival, Event, Refused};
 use crate::instance::{Instance, Outcome, Owner, Standing};
 use crate::program::{Ending, Program, Step, Work};
-use kept::Reading;
 
 /// The most steps one turn takes: a flow that loops without waiting on
 /// anything is thrown as an error, never run forever.
@@ -53,8 +53,9 @@ pub(super) fn collecting(
     let eligible = match event {
         Event::Arrived(_) => true,
         Event::Due => {
+            let timers = instance.timers.as_slice();
             (previous != 0 || !instance.batch.is_empty())
-                && matches!(instance.timers.as_slice(), [timer] if timer.owner == Owner::Node(token.at))
+                && matches!(timers, [timer] if timer.owner == Owner::Node(token.at))
         }
         _ => false,
     };
@@ -304,54 +305,6 @@ impl<'a> Turn<'a> {
                 }
             }
             Step::End { ending } => self.end(index, node, ending),
-        }
-    }
-
-    fn decide(
-        &mut self,
-        index: usize,
-        node: u32,
-        branches: &[crate::program::Branch],
-        otherwise: Option<u32>,
-        now: i128,
-    ) {
-        let compiled = &self.conditions[usize::try_from(node).unwrap_or(usize::MAX)];
-        let reading = Reading {
-            program: self.program,
-            instance: &self.state,
-        };
-        let taken = branches
-            .iter()
-            .zip(compiled)
-            .find(|(_, condition)| condition.evaluate(&reading) == Truth::True)
-            .map(|(branch, _)| branch.next)
-            .or(otherwise);
-        if let Some(next) = taken {
-            self.go(index, next, now);
-        } else {
-            let reason = format!(
-                "no condition of '{}' holds and it has no default flow",
-                self.id(node)
-            );
-            self.throw(node, NO_BRANCH, &reason);
-        }
-    }
-
-    fn end(&mut self, index: usize, node: u32, ending: &Ending) {
-        match ending {
-            Ending::Flow => {
-                self.state.tokens.remove(index);
-            }
-            Ending::Terminate => {
-                self.state.tokens.clear();
-                self.state.timers.clear();
-                self.state.joins.clear();
-                self.state.ended = Some(Outcome::Completed);
-            }
-            Ending::Error { code } => {
-                let reason = format!("the error end '{}' threw it", self.id(node));
-                self.throw(node, code, &reason);
-            }
         }
     }
 
