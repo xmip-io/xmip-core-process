@@ -197,7 +197,13 @@ impl<'a> Turn<'a> {
             .retain(|timer| timer.owner != Owner::Node(node));
         self.acts.push(Act::Combine {
             node,
-            messages: self.state.batch.clone(),
+            // The sole token is now waiting for the result. Its act owns
+            // the list until completion. Parallel tokens may still need it.
+            messages: if self.state.tokens.len() == 1 {
+                std::mem::take(&mut self.state.batch)
+            } else {
+                self.state.batch.clone()
+            },
         });
     }
 

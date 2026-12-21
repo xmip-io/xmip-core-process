@@ -473,6 +473,11 @@ fn a_waiting_batch_reuses_its_member_list_and_rejects_another_key_intact() {
     let acts = flow
         .advance(&mut instance, &keyed(4097, "A"), 0)
         .expect("combine");
+    let [Act::Combine { messages, .. }] = acts.as_slice() else {
+        panic!("expected Combine")
+    };
+    assert_eq!(messages.as_ptr(), allocation);
+    assert_eq!(instance.batch.capacity(), 0);
     assert_eq!(
         acts,
         [Act::Combine {
