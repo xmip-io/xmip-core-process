@@ -203,10 +203,24 @@ impl Flow for Compiled {
         let turns = instance.turns.checked_add(1).ok_or_else(|| {
             Refused::Unfit("the Instance has taken every turn its count holds".to_string())
         })?;
-        let state = instance.clone();
+        // A lone Batch wait either rejects the key before any mutation or
+        // appends one member and stays waiting (possibly for Combine).
+        // No other token can run and fail after the append.
+        let collecting =
+            matches!(event, Event::Arrived(_)) && turn::collecting(&self.program, instance);
+        let state = if collecting {
+            std::mem::take(instance)
+        } else {
+            instance.clone()
+        };
         let compiled = (self.conditions.as_slice(), self.computations.as_slice());
         let mut turn = turn::Turn::new(&self.program, compiled, state, now_unix_nanos);
-        turn.take(event, now_unix_nanos)?;
+        if let Err(why) = turn.take(event, now_unix_nanos) {
+            if collecting {
+                *instance = turn.into_state();
+            }
+            return Err(why);
+        }
         turn.run(now_unix_nanos);
         let (state, acts) = turn.finish()?;
         *instance = state;

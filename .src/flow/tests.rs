@@ -425,6 +425,51 @@ fn an_error_boundary_catches_a_failed_call_by_its_code_as_try_and_catch() {
 }
 
 #[test]
+fn a_waiting_batch_reuses_its_member_list_and_rejects_another_key_intact() {
+    let mut start = node("start", Step::Start { next: 1 });
+    start.set = Some(0);
+    let mut batch = node(
+        "Collect",
+        Step::Batch {
+            most: 4096,
+            within: Some(Due::After { nanos: SECOND }),
+            next: 2,
+        },
+    );
+    batch.set = Some(0);
+    let flow = program(vec![start, batch, node("end", end())], Vec::new());
+    let mut instance = Instance::new();
+    flow.advance(&mut instance, &keyed(1, "A"), 0)
+        .expect("start");
+    instance.batch.reserve(4096);
+    let allocation = instance.batch.as_ptr();
+    for id in 2..=4096 {
+        let acts = flow
+            .advance(&mut instance, &keyed(id, "A"), 0)
+            .expect("append");
+        assert_eq!(acts, Vec::<Act>::new());
+        assert_eq!(instance.batch.as_ptr(), allocation);
+    }
+    let before = instance.clone();
+    assert_eq!(
+        flow.advance(&mut instance, &keyed(4097, "B"), 0),
+        Err(Refused::NotWaiting)
+    );
+    assert_eq!(instance, before);
+    assert_eq!(instance.batch.as_ptr(), allocation);
+    let acts = flow
+        .advance(&mut instance, &keyed(4097, "A"), 0)
+        .expect("combine");
+    assert_eq!(
+        acts,
+        [Act::Combine {
+            node: 1,
+            messages: (2..=4097).collect()
+        }]
+    );
+}
+
+#[test]
 fn a_batch_combines_by_count_or_once_its_time_is_due() {
     let flow = program(
         vec![

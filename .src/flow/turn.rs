@@ -40,7 +40,21 @@ pub(super) struct Turn<'a> {
     refused: Option<Refused>,
 }
 
+pub(super) fn collecting(program: &Program, instance: &Instance) -> bool {
+    let [token] = instance.tokens.as_slice() else {
+        return false;
+    };
+    token.standing == Standing::Message
+        && program
+            .node(token.at)
+            .is_some_and(|node| matches!(node.step, Step::Batch { .. }))
+}
+
 impl<'a> Turn<'a> {
+    pub(super) fn into_state(self) -> Instance {
+        self.state
+    }
+
     pub(super) const fn new(
         program: &'a Program,
         (conditions, computations): (&'a [Vec<Expression>], &'a [Vec<Computed>]),
