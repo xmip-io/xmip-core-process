@@ -12,6 +12,11 @@ day it is a compiled piece executed when called upon.*
   none. Nothing is fetched to compile a design:
   `remote` refuses a location on a network, and `LocalResources` answers
   files beside the design and nothing else.
+  A format draws and edits a design too, for a designer, and is handed to a
+  host as a module: `export::design_format::<Format>` where a program links
+  it, `export_design_format!` where it is a library on a path
+  (`xmip_module.h` section 16). The compiled form crosses whole, or every
+  refusal does.
 - **`program`** — the compiled form: a graph of typed steps — a start, work
   on a Message (a unit's call, an Assignment, a split), a publish, a wait for
   the next Message of a Correlation's key, a Batch, a timer, a decision

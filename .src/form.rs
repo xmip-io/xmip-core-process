@@ -7,6 +7,7 @@
 //! a Message's and a Journey's forms are.
 
 mod checkpoint;
+mod compiled_form;
 mod instance_form;
 pub use checkpoint::Checkpoint;
 mod program_form;
@@ -17,6 +18,7 @@ use codec::form::{Form, from_numbered, numbered};
 use codec::writer::ByteWriter;
 use codec::{CodecError, field};
 
+pub use compiled_form::{Compilation, read_compiled, write_compiled};
 pub use turn_form::{Answer, read_acts, read_turn, write_acts, write_turn};
 
 use crate::instance::Instance;

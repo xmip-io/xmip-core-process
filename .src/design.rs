@@ -21,10 +21,32 @@ use crate::program::Program;
 /// The format a design is read as where it names none.
 pub const DEFAULT_FORMAT: &str = "bpmn";
 
-/// A design format: reads a design and compiles it.
+/// A design format: draws a design, edits it and compiles it. A module
+/// exports one through the C ABI ([`crate::export::design_format`]), and a
+/// host finds it by its word and drives it there, linked or loaded.
 pub trait DesignFormat: Send + Sync {
     /// The word a design names it by: `bpmn`.
     fn format(&self) -> &'static str;
+
+    /// Who provides it, as its module's descriptor says: `core` for Xmip.
+    fn provider(&self) -> &'static str;
+
+    /// Its module's version, as the descriptor says it.
+    fn version(&self) -> (u32, u32, u32);
+
+    /// `design` as a designer draws it: a JSON object in the format's own
+    /// shape, what keeps the design from compiling among it.
+    ///
+    /// # Errors
+    /// The design does not read, in words.
+    fn view(&self, design: &str) -> Result<String, String>;
+
+    /// `design` with `edit`, a JSON object in the format's own shape, made
+    /// to it, everything the edit does not touch as it was.
+    ///
+    /// # Errors
+    /// The edit is none of the format's, or the design refuses it, in words.
+    fn edit(&self, design: &str, edit: &str) -> Result<String, String>;
 
     /// `design` compiled, reading what it names of other documents through
     /// `local`.
@@ -106,29 +128,6 @@ pub fn remote(location: &str) -> bool {
         return rest.starts_with("//") && !rest.starts_with("///");
     }
     named && !drive
-}
-
-/// The format of `formats` a design names, `named`, or the default where
-/// it names none.
-///
-/// # Errors
-/// No format of that word is carried, named with every one that is.
-pub fn chosen<'a>(
-    formats: &[&'a dyn DesignFormat],
-    named: Option<&str>,
-) -> Result<&'a dyn DesignFormat, String> {
-    let word = named.unwrap_or(DEFAULT_FORMAT);
-    formats
-        .iter()
-        .find(|format| format.format().eq_ignore_ascii_case(word))
-        .copied()
-        .ok_or_else(|| {
-            let known: Vec<&str> = formats.iter().map(|format| format.format()).collect();
-            format!(
-                "no Work Process design format '{word}' is carried; there is {}",
-                known.join(", ")
-            )
-        })
 }
 
 #[cfg(test)]

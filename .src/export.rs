@@ -1,5 +1,7 @@
 //! A Work Process unit, loadable: the entry point and the work process
-//! table `include/xmip_module.h` section 13 declares, over any [`Flow`].
+//! table `include/xmip_module.h` section 13 declares, over any [`Flow`]; and
+//! a design format, loadable or linked: section 16's, over any
+//! [`DesignFormat`](crate::DesignFormat) ([`design_format`]).
 //!
 //! A unit generated from a design names its program's bytes
 //! ([`crate::generate`]); a unit written by hand names its flow:
@@ -25,13 +27,18 @@
 use core::ffi::c_void;
 
 use xmip_core_abi::XMIP_ABI_VERSION;
-use xmip_core_abi::ffi::{
-    Host, Module, Slice, Str, VtableHeader, WireDescriptor, WorkProcessVtable,
-};
+use xmip_core_abi::ffi::{Slice, Str, VtableHeader, WireDescriptor, WorkProcessVtable};
 /// The boundary's statuses and its one panic guard (specification section
 /// 6), here so the entry point [`export_work_process!`](crate::export_work_process!) writes in a
 /// module's crate reaches them.
-pub use xmip_core_abi::{ffi::status, guarded};
+pub use xmip_core_abi::{
+    ffi::{Host, Module, status},
+    guarded,
+};
+
+mod format;
+
+pub use format::{DESIGN_FORMAT, design_format};
 
 use crate::ProcessError;
 use crate::flow::{Compiled, Flow};
@@ -88,14 +95,11 @@ pub unsafe fn create(
     identity: Identity,
 ) -> i32 {
     let (host, out) = (host.cast::<Host<'_>>(), out.cast::<Module<'static>>());
-    if host.is_null() || out.is_null() {
-        return status::INVALID;
-    }
-    // SAFETY: host is non-null and the caller vouches for it for the call.
-    let host = unsafe { &*host };
-    if host.abi_version != XMIP_ABI_VERSION {
-        return status::UNSUPPORTED;
-    }
+    // SAFETY: the caller vouches for both, null or valid for the call.
+    let host = match unsafe { admitted(&host, out) } {
+        Ok(host) => host,
+        Err(refused) => return refused,
+    };
     let flow = match flow {
         Ok(flow) => flow,
         Err(refused) => {
@@ -109,30 +113,78 @@ pub unsafe fn create(
         declared,
         table: table(),
     }));
-    let (major, minor, patch) = identity.version;
     // SAFETY: state was just made, alive until `destroy`; only its table's
     // address is taken, and the table lives in it as long.
-    let vtable = unsafe { &raw const (*state).table };
-    // SAFETY: out is non-null and the caller vouches for it for the call.
-    unsafe {
-        *out = Module {
-            descriptor: WireDescriptor {
-                abi_version: XMIP_ABI_VERSION,
-                provider: Str::new(identity.unit),
-                module: Str::new(MODULE),
-                standard: Str::new(identity.unit),
-                trait_major: TRAIT_MAJOR,
-                trait_minor: TRAIT_MINOR,
-                module_major: major,
-                module_minor: minor,
-                module_patch: patch,
-            },
-            state: state.cast(),
-            vtable: vtable.cast(),
-            last_error: Some(last_error),
-            destroy: Some(destroy),
-        };
+    let table = unsafe { &raw const (*state).table };
+    let made = Made {
+        names: [identity.unit, MODULE, identity.unit],
+        trait_version: (TRAIT_MAJOR, TRAIT_MINOR),
+        version: identity.version,
+        state: state.cast(),
+        table: table.cast(),
+        destroy: destroy::<State>,
+    };
+    // SAFETY: `admitted` found out non-null, and the caller vouches for it.
+    unsafe { handed(out, &made) }
+}
+
+/// `host`, where a module may be made for it into `out`; else the status
+/// that refuses it: a null pointer, or a foreign ABI version.
+///
+/// # Safety
+/// Each is null or valid for the call.
+unsafe fn admitted<'a>(
+    host: &'a *const Host<'a>,
+    out: *const Module<'static>,
+) -> Result<&'a Host<'a>, i32> {
+    if out.is_null() {
+        return Err(status::INVALID);
     }
+    // SAFETY: null, or valid for the call as the caller vouches.
+    match unsafe { host.as_ref() } {
+        None => Err(status::INVALID),
+        Some(host) if host.abi_version != XMIP_ABI_VERSION => Err(status::UNSUPPORTED),
+        Some(host) => Ok(host),
+    }
+}
+
+/// A module made, as its host is handed it: its descriptor's provider,
+/// module and standard, its versions, its state and the table in it.
+struct Made {
+    names: [&'static str; 3],
+    trait_version: (u32, u32),
+    version: (u32, u32, u32),
+    state: *mut c_void,
+    table: *const c_void,
+    destroy: unsafe extern "C" fn(*mut c_void),
+}
+
+/// `made` written into `out`, `OK`.
+///
+/// # Safety
+/// `out` is valid for the call.
+unsafe fn handed(out: *mut Module<'static>, made: &Made) -> i32 {
+    let [provider, module, standard] = made.names.map(Str::new);
+    let (major, minor, patch) = made.version;
+    let module = Module {
+        descriptor: WireDescriptor {
+            abi_version: XMIP_ABI_VERSION,
+            provider,
+            module,
+            standard,
+            trait_major: made.trait_version.0,
+            trait_minor: made.trait_version.1,
+            module_major: major,
+            module_minor: minor,
+            module_patch: patch,
+        },
+        state: made.state,
+        vtable: made.table,
+        last_error: Some(last_error),
+        destroy: Some(made.destroy),
+    };
+    // SAFETY: the caller vouches for `out`.
+    unsafe { *out = module };
     status::OK
 }
 
@@ -192,16 +244,22 @@ macro_rules! export_work_process {
 
 const fn table() -> WorkProcessVtable {
     WorkProcessVtable {
-        header: VtableHeader {
-            trait_major: TRAIT_MAJOR,
-            trait_minor: TRAIT_MINOR,
-            configure: Some(configure),
-            start: Some(lifecycle),
-            stop: Some(lifecycle),
-        },
+        header: header((TRAIT_MAJOR, TRAIT_MINOR)),
         declared: Some(declared),
         advance: Some(advance),
         expected_completion: Some(expected_completion),
+    }
+}
+
+/// The head of a table of the trait version `(major, minor)`: nothing here
+/// is configured, and nothing runs between a start and a stop.
+const fn header((trait_major, trait_minor): (u32, u32)) -> VtableHeader {
+    VtableHeader {
+        trait_major,
+        trait_minor,
+        configure: Some(configure),
+        start: Some(lifecycle),
+        stop: Some(lifecycle),
     }
 }
 
@@ -282,16 +340,25 @@ unsafe extern "C" fn advance(
             .flow
             .advance(&mut instance, &event, now)
             .map(|acts| (instance, acts));
-        let written = write_acts(&answer);
-        // SAFETY: out_len is non-null and the caller's for the call.
-        unsafe { *out_len = written.len() };
-        if written.len() > cap || out.is_null() {
-            return status::CAPACITY;
-        }
-        // SAFETY: out holds cap bytes, and written fits in them.
-        unsafe { core::ptr::copy_nonoverlapping(written.as_ptr(), out, written.len()) };
-        status::OK
+        // SAFETY: out_len is non-null, and out and it the caller's for the call.
+        unsafe { told(&write_acts(&answer), out, cap, out_len) }
     })
+}
+
+/// `answer` in the host's room, `OK`; where it does not fit, `CAPACITY`
+/// with nothing written but the bytes it needs in `out_len`.
+///
+/// # Safety
+/// `out` is null or holds `cap` bytes; `out_len` is writable.
+unsafe fn told(answer: &[u8], out: *mut u8, cap: usize, out_len: *mut usize) -> i32 {
+    // SAFETY: writable, as the caller vouches.
+    unsafe { *out_len = answer.len() };
+    if answer.len() > cap || out.is_null() {
+        return status::CAPACITY;
+    }
+    // SAFETY: out holds cap bytes, and the answer fits in them.
+    unsafe { core::ptr::copy_nonoverlapping(answer.as_ptr(), out, answer.len()) };
+    status::OK
 }
 
 /// Empty, which the header permits: every call answers its outcome as a
@@ -301,11 +368,11 @@ unsafe extern "C" fn last_error(_: *mut c_void) -> Str<'static> {
     Str::empty()
 }
 
-unsafe extern "C" fn destroy(state: *mut c_void) {
+unsafe extern "C" fn destroy<Held>(state: *mut c_void) {
     if !state.is_null() {
-        // SAFETY: state is the one `create` made, given back once.
-        let state = unsafe { Box::from_raw(state.cast::<State>()) };
-        // The flow's own drop is the module's code, guarded as any.
+        // SAFETY: state is the `Held` its entry point made, given back once.
+        let state = unsafe { Box::from_raw(state.cast::<Held>()) };
+        // What it holds drops in the module's code, guarded as any.
         guarded((), || drop(state));
     }
 }
