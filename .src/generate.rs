@@ -584,6 +584,14 @@ mod tests {
             ids.iter().all(|id| id.starts_with("path+file://")),
             "{ids:?}"
         );
-        assert!(!said.contains("\"git+"), "a git source: {said}");
+        // No crate of Xmip's own, each named as this one is; a fork may stand
+        // beside them (ADR-0066, amendment 2026-12-29).
+        let own = env!("CARGO_PKG_REPOSITORY")
+            .strip_suffix("-core-process")
+            .expect("the crate's repository should be named as the crate is");
+        assert!(
+            !said.contains(&format!("\"git+{own}")),
+            "a git source: {said}"
+        );
     }
 }
