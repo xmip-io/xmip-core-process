@@ -206,7 +206,7 @@ impl Form for Work {
         Ok(match cursor.byte()? {
             0 => Self::Unit(Call::read(cursor)?),
             1 => Self::Assign(field::read_many(cursor, |cursor| {
-                let target_key = field::read_text(cursor)?;
+                let target_key = field::read_text(cursor)?.into();
                 let value = match cursor.byte()? {
                     0 => AssignmentValue::Literal(read_scalar(cursor)?),
                     1 => AssignmentValue::Context(field::read_text(cursor)?),
@@ -288,7 +288,7 @@ fn read_scalar(cursor: &mut Cursor<'_>) -> Result<ScalarValue, CodecError> {
         0 => ScalarValue::Null,
         1 => ScalarValue::Bool(cursor.byte()? != 0),
         2 => ScalarValue::Integer(cursor.i64_be()?),
-        3 => ScalarValue::Text(field::read_text(cursor)?),
+        3 => ScalarValue::Text(field::read_text(cursor)?.into()),
         tag => return Err(unknown("literal", tag)),
     })
 }
