@@ -4,11 +4,12 @@
 use expression::{Computed, Expression};
 
 mod branch;
+mod joining;
 mod kept;
 mod scopes;
 
 use super::{Act, Arrival, Event, Refused};
-use crate::instance::{Instance, Outcome, Owner, Standing};
+use crate::instance::{Instance, Outcome, Owner, Standing, Token};
 use crate::program::{Ending, Program, Step, Work};
 
 /// The most steps one turn takes: a flow that loops without waiting on
@@ -197,47 +198,50 @@ impl<'a> Turn<'a> {
             .ok_or_else(|| Refused::Unfit(format!("'{}' waits for no work", self.id(node))))
     }
 
-    /// The Timer or Batch at `node` woken by its time.
+    /// The Timer or Batch at `node` woken by its time: every flow waiting
+    /// there goes on, since they share its one timer. A Batch holding
+    /// Messages is combined for the first of them, and the time starts anew
+    /// for the rest.
     fn woken(&mut self, node: u32, now: i128) {
-        let Some(index) = self.state.tokens.iter().position(|token| token.at == node) else {
-            return;
+        let (standing, next, within) = match self.step(node) {
+            Step::Timer { next, .. } => (Standing::Timer, *next, None),
+            Step::Batch { next, within, .. } => (Standing::Message, *next, *within),
+            _ => return,
         };
-        match self.step(node) {
-            Step::Timer { next, .. } => self.go(index, *next, now),
-            Step::Batch { next, .. } if self.previous == 0 && self.state.batch.is_empty() => {
-                self.go(index, *next, now);
+        let waits = |token: &Token| token.at == node && token.standing == standing;
+        if standing == Standing::Message && (self.previous != 0 || !self.state.batch.is_empty()) {
+            if let Some(index) = self.state.tokens.iter().position(waits) {
+                self.combine(index, node);
             }
-            Step::Batch { .. } => self.combine(index, node),
-            _ => {}
+            if let Some(due) = within
+                && self.state.tokens.iter().any(waits)
+            {
+                self.timer(Owner::Node(node), due, now);
+            }
+            return;
+        }
+        for index in 0..self.state.tokens.len() {
+            if waits(&self.state.tokens[index]) {
+                self.go(index, next, now);
+            }
         }
     }
 
-    fn combine(&mut self, index: usize, node: u32) {
-        self.state.tokens[index].standing = Standing::Work;
-        self.state
-            .timers
-            .retain(|timer| timer.owner != Owner::Node(node));
-        self.acts.push(Act::Combine {
-            node,
-            // The sole token is now waiting for the result. Its act owns
-            // the list until completion. Parallel tokens may still need it.
-            messages: if self.state.tokens.len() == 1 {
-                std::mem::take(&mut self.state.batch)
-            } else {
-                self.state.batch.clone()
-            },
-        });
-    }
-
-    /// Every flow that is ready run until it waits or ends.
+    /// Every flow that is ready run until it waits or ends. Flows that loop
+    /// are thrown as an error, and what catches it has the same count of
+    /// steps to end in; a scope catches it once a turn, so a catch leading
+    /// back into the loop is thrown past, to the scope around it, and the
+    /// turn ends.
     pub(super) fn run(&mut self, now: i128) {
         let mut steps = 0;
+        let mut looped = Vec::new();
         while let Some(index) = self.ready() {
             steps += 1;
             if steps > MOST_STEPS {
                 let node = self.state.tokens[index].at;
                 let reason = format!("its flows ran {MOST_STEPS} steps without waiting");
-                self.throw(node, LOOPS, &reason);
+                looped.extend(self.throw_past(&looped, node, LOOPS, &reason));
+                steps = 0;
                 continue;
             }
             self.stand(index, now);

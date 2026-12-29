@@ -41,7 +41,22 @@ impl Turn<'_> {
     /// catching it, every flow in that scope ended and one going on from
     /// its catch; or, caught by none, the Instance failed.
     pub(super) fn throw(&mut self, node: u32, code: &str, reason: &str) {
+        self.throw_past(&[], node, code, reason);
+    }
+
+    /// An error thrown as [`Self::throw`] throws it, past every scope of
+    /// `past`: the scope that caught it, or none.
+    pub(super) fn throw_past(
+        &mut self,
+        past: &[u32],
+        node: u32,
+        code: &str,
+        reason: &str,
+    ) -> Option<u32> {
         for scope in self.program.scopes_of(node) {
+            if past.contains(&scope) {
+                continue;
+            }
             let Some(catches) = self.program.scope(scope).map(|s| &s.catches) else {
                 continue;
             };
@@ -52,7 +67,7 @@ impl Turn<'_> {
                 let next = catch.next;
                 self.interrupt(scope);
                 self.add(next, self.now);
-                return;
+                return Some(scope);
             }
         }
         self.state.tokens.clear();
@@ -63,6 +78,7 @@ impl Turn<'_> {
             code: code.to_string(),
             reason: reason.to_string(),
         });
+        None
     }
 
     /// Every flow standing in `scope` ended, with its timers and Joins.

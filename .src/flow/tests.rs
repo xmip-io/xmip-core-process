@@ -8,6 +8,8 @@ use crate::instance::{Owner, Standing};
 use crate::program::{Branch, Call, Catch, Due, Ending, Keep, Node, Scope, Timeout};
 use std::assert_matches;
 
+mod ending;
+
 const SECOND: u64 = 1_000_000_000;
 
 #[test]
