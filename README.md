@@ -1,6 +1,6 @@
 # xmip-core-process
 
-Xmip Work Processes, designed in VS Code, compiled at design time and run
+Work Processes, designed in VS Code, compiled at design time and run
 when called upon (ADR-0066, amendment 2026-10-22). The owner, 2026-10-22:
 *I would like a Work Process to be designed in VS Code, but at the end of the
 day it is a compiled piece executed when called upon.*

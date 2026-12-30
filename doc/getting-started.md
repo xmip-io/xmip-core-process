@@ -52,7 +52,7 @@ merchandise needs, and nothing to configure.
 
 ## 2. The design
 
-Open `batches.bpmn` in VS Code: the Xmip Work Process designer draws it. A
+Open `batches.bpmn` in VS Code: the Work Process designer draws it. A
 client's first order starts its Instance; the next three are collected, the
 batch marked and published. The file is standard BPMN 2.0 (Business Process
 Model and Notation) with its BPMN DI (Diagram Interchange), so any BPMN tool

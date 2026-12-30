@@ -2,7 +2,7 @@
 // allows it there alone, each block with a SAFETY comment.
 #![deny(unsafe_code)]
 
-//! Xmip Work Processes: designed in VS Code, compiled at design time,
+//! Work Processes: designed in VS Code, compiled at design time,
 //! executed when called upon (ADR-0066, amendment 2026-10-22).
 //!
 //! The owner, 2026-10-22: *I would like a Work Process to be designed in VS

@@ -1,7 +1,7 @@
 //! Debatch, the process unit, as data (ADR-0066, amendments 2026-10-22 and
 //! 2026-10-27, a unit of the capability `debatch`): a
 //! batch split into one Message per item, at receive, streamed, and in a
-//! Xmip Work Process, through one splitting implementation (the owner,
+//! Work Process, through one splitting implementation (the owner,
 //! 2026-10-22). Batching, correlating and waiting are a
 //! Work Process's own acts, not units.
 
