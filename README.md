@@ -35,7 +35,7 @@ day it is a compiled piece executed when called upon.*
   quote or line break typed ends a string or a comment early; a module name
   whose crate `cargo new` would refuse is refused in words before anything
   is generated (`generate::refusal`), the one check the VS Code extension
-  relies on (open problem 251). The crate is a workspace of its own and
+  relies on (problem 251). The crate is a workspace of its own and
   takes `xmip-core-process` by path, from the estate's working tree the
   generator was built from, as every estate crate takes another, so it
   builds against the engine whose program form it carries on a machine
