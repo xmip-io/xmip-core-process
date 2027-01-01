@@ -5,7 +5,7 @@
 //! `workprocess.Accepted` is read from the values the Instance keeps across
 //! every Message; `message.Lines`, `stream.…` and `journey.…` from the
 //! current Message. So a decision reads `workprocess.Accepted >=
-//! workprocess.Ordered` over values counted Message by Message.
+//! workprocess.Ordered as f64` over values counted Message by Message.
 
 use assign::AssignmentValue;
 use expression::{Name, Names, Value, WORK_PROCESS};

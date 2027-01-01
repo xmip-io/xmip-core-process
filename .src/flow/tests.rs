@@ -765,7 +765,7 @@ fn in_parts() -> Compiled {
                 "All delivered?",
                 Step::Decide {
                     branches: vec![Branch {
-                        condition: "workprocess.Delivered >= workprocess.Ordered".into(),
+                        condition: "workprocess.Delivered >= workprocess.Ordered as f64".into(),
                         next: 5,
                     }],
                     otherwise: Some(2),
@@ -816,6 +816,25 @@ fn values_the_instance_keeps_outlast_every_message_a_wait_takes() {
         vec![Act::Publish { message: 3 }, Act::Ended(Outcome::Completed)]
     );
     assert_eq!(instance.value("Delivered"), Some("3"));
+}
+
+#[test]
+fn nine_delivered_of_ten_ordered_is_not_every_line() {
+    let flow = in_parts();
+    let mut instance = Instance::new();
+    flow.advance(&mut instance, &arrival(1, &[("message.Quantity", "10")]), 0)
+        .expect("the arrival should start the instance");
+    let acts = flow
+        .advance(&mut instance, &arrival(2, &[("message.Quantity", "9")]), 0)
+        .expect("a part arrival should advance the instance");
+    assert!(acts.is_empty(), "it waits for the tenth: {acts:?}");
+    let acts = flow
+        .advance(&mut instance, &arrival(3, &[("message.Quantity", "1")]), 0)
+        .expect("the rest arrival should advance the instance");
+    assert_eq!(
+        acts,
+        vec![Act::Publish { message: 3 }, Act::Ended(Outcome::Completed)]
+    );
 }
 
 #[test]
