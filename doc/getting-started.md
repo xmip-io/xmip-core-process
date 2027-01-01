@@ -14,7 +14,7 @@ for the cluster, and the Application that uses it:
 ```toml
 [[correlations]]
 name = "PerClient"
-keys = ["context:http.header.x-client"]   # the client, as a filter reads it
+keys = ['stream.http.header["x-client"]']   # the client, as a filter reads it
 on_failure = "block"                       # the default; "skip" lets the rest pass
 
 [[xmip_applications]]
@@ -38,12 +38,12 @@ name = "Out"
 [[xmip_applications.subscriptions]]
 id = "work"
 destination = { work-process = "Batches" }
-filter = "exists http.header.x-client and not exists Status"
+filter = 'stream.http.header["x-client"].is_some() && message.Status.is_none()'
 
 [[xmip_applications.subscriptions]]
 id = "out"
 destination = { send-port = "Out" }
-filter = "Status = 'batched'"
+filter = 'message.Status == "batched"'
 ```
 
 Without `correlation` on `OrdersIn`, the Location goes one Stream at a
@@ -77,7 +77,7 @@ opens it; what Xmip adds is in BPMN's extension elements.
     </bpmn:receiveTask>
     <bpmn:task id="Mark">
       <bpmn:dataOutputAssociation id="Marked">
-        <bpmn:assignment><bpmn:from>'batched'</bpmn:from><bpmn:to>Status</bpmn:to></bpmn:assignment>
+        <bpmn:assignment><bpmn:from>"batched"</bpmn:from><bpmn:to>message.Status</bpmn:to></bpmn:assignment>
       </bpmn:dataOutputAssociation>
     </bpmn:task>
     <bpmn:sendTask id="Publish"/>

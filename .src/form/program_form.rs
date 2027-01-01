@@ -5,7 +5,7 @@ use codec::cursor::Cursor;
 use codec::form::Form;
 use codec::writer::ByteWriter;
 use codec::{CodecError, field};
-use expression::Value;
+use expression::{Decimal, Value};
 use xcore::ScalarValue;
 
 use super::{number, numbers, read_number, read_numbers, read_texts, texts, unknown};
@@ -192,6 +192,10 @@ impl Form for Work {
                             out.byte(1);
                             field::text(out, name);
                         }
+                        AssignmentValue::Computed(from) => {
+                            out.byte(2);
+                            field::text(out, from);
+                        }
                     }
                 });
             }
@@ -210,6 +214,7 @@ impl Form for Work {
                 let value = match cursor.byte()? {
                     0 => AssignmentValue::Literal(read_scalar(cursor)?),
                     1 => AssignmentValue::Context(field::read_text(cursor)?),
+                    2 => AssignmentValue::Computed(field::read_text(cursor)?),
                     tag => return Err(unknown("assignment", tag)),
                 };
                 Ok(Assignment { target_key, value })
@@ -239,6 +244,10 @@ impl Form for Call {
                     out.byte(2);
                     out.byte(u8::from(*flag));
                 }
+                Value::Decimal(number) => {
+                    out.byte(3);
+                    out.u64_be(number.get().to_bits());
+                }
             }
         });
     }
@@ -253,6 +262,9 @@ impl Form for Call {
                     0 => Value::Text(field::read_text(cursor)?),
                     1 => Value::Integer(cursor.i64_be()?),
                     2 => Value::Boolean(cursor.byte()? != 0),
+                    3 => Decimal::new(f64::from_bits(cursor.u64_be()?))
+                        .map(Value::Decimal)
+                        .ok_or_else(|| unknown("decimal", 3))?,
                     tag => return Err(unknown("setting value", tag)),
                 };
                 Ok((name, value))
@@ -261,8 +273,8 @@ impl Form for Call {
     }
 }
 
-/// A literal an assignment sets: text, a whole number or a truth, as the
-/// expression language writes them; a design gives no other.
+/// A literal an assignment sets: text, a whole number, a decimal or a
+/// truth, as the expression language writes them; a design gives no other.
 fn scalar(out: &mut Vec<u8>, value: &ScalarValue) {
     match value {
         ScalarValue::Bool(flag) => {
@@ -277,7 +289,11 @@ fn scalar(out: &mut Vec<u8>, value: &ScalarValue) {
             out.byte(3);
             field::text(out, text);
         }
-        ScalarValue::Null | ScalarValue::Decimal(_) | ScalarValue::Binary(_) => {
+        ScalarValue::Decimal(number) => {
+            out.byte(4);
+            out.u64_be(number.to_bits());
+        }
+        ScalarValue::Null | ScalarValue::Binary(_) => {
             out.byte(0);
         }
     }
@@ -289,6 +305,7 @@ fn read_scalar(cursor: &mut Cursor<'_>) -> Result<ScalarValue, CodecError> {
         1 => ScalarValue::Bool(cursor.byte()? != 0),
         2 => ScalarValue::Integer(cursor.i64_be()?),
         3 => ScalarValue::Text(field::read_text(cursor)?.into()),
+        4 => ScalarValue::Decimal(f64::from_bits(cursor.u64_be()?)),
         tag => return Err(unknown("literal", tag)),
     })
 }

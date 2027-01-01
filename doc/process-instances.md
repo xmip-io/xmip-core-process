@@ -42,11 +42,11 @@ flow loops back to its wait until every line is accepted (ADR-0066,
 amendment 2026-11-25; `bpmn/tests/design/order-in-parts.bpmn`):
 
 ```text
-Order        Ordered = Lines, Delivered = 0, Accepted = 0     waits
-Delivery 2   Delivered = Delivered + Lines        -> 2         waits
-Accept 2     Accepted = Accepted + Lines          -> 2         waits
-Delivery 1   Delivered                            -> 3         waits
-Accept 1     Accepted                             -> 3         confirmed, ends
+Order        workprocess.Ordered is message.Lines, the others 0              waits
+Delivery 2   workprocess.Delivered is workprocess.Delivered + message.Lines  2, waits
+Accept 2     workprocess.Accepted is workprocess.Accepted + message.Lines    2, waits
+Delivery 1   workprocess.Delivered                                           3, waits
+Accept 1     workprocess.Accepted                                            3, confirmed, ends
 ```
 
 It keeps its history of Messages too, each with the Journey that carried it,

@@ -23,8 +23,8 @@ pub const NO_BRANCH: &str = "no-branch";
 /// The code a turn throws where its flows loop without waiting.
 pub const LOOPS: &str = "loops";
 
-/// The code a turn throws where a value the Instance keeps cannot be
-/// computed: a name with no value, text that is not the kind asked, a
+/// The code a turn throws where a value the Instance keeps, or assigns to
+/// its Message, cannot be computed: a name with no value, text that is not the kind asked, a
 /// division by zero or an overflow, with the reason.
 pub const NO_VALUE: &str = "no-value";
 
@@ -268,11 +268,14 @@ impl<'a> Turn<'a> {
             }
             Step::Keep { values, next } => self.keep((index, node), values, *next),
             Step::Call { work, .. } => {
+                let Some(work) = self.resolved(node, work) else {
+                    return;
+                };
                 self.state.tokens[index].standing = Standing::Work;
                 let message = self.state.message.unwrap_or_default();
                 self.acts.push(Act::Work {
                     node,
-                    work: work.clone(),
+                    work,
                     message,
                 });
             }

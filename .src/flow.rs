@@ -24,7 +24,7 @@ pub use turn::{LOOPS, NO_BRANCH, NO_VALUE};
 use expression::{Computed, Expression};
 
 use crate::instance::{Instance, Outcome};
-use crate::program::{Program, Step, Work};
+use crate::program::{Program, Step, Work, computed};
 
 /// A Work Process unit, advanced a turn at a time.
 pub trait Flow: Send + Sync {
@@ -82,7 +82,8 @@ pub struct Declared {
     /// The Correlations it follows, by name, in the order of the
     /// numbers its steps give them.
     pub sets: Vec<String>,
-    /// Every name read of a Message before it is handed on.
+    /// Every name read of a Message, and of its Journey, before it is
+    /// handed on.
     pub reads: Vec<String>,
 }
 
@@ -105,7 +106,8 @@ pub enum Event {
     Due,
 }
 
-/// A Message as a turn sees it: its identifier, the values read of it, and
+/// A Message as a turn sees it: its identifier, the values read of it and
+/// of its Journey, each by its name as an expression writes it, and
 /// its key in each Correlation it has every key part of, by the set's
 /// number.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -147,7 +149,7 @@ pub enum Refused {
 }
 
 /// A unit compiled from a design: its program, its conditions and the
-/// values it keeps compiled once as it opens.
+/// values it keeps and assigns compiled once as it opens.
 #[derive(Debug)]
 pub struct Compiled {
     program: Program,
@@ -157,7 +159,8 @@ pub struct Compiled {
 }
 
 impl Compiled {
-    /// `program` checked, its conditions and the values it keeps compiled.
+    /// `program` checked, its conditions and the values it keeps and assigns
+    /// compiled.
     ///
     /// # Errors
     /// Every problem [`Program::check`] finds.
@@ -175,14 +178,14 @@ impl Compiled {
                         .map_err(|why| vec![format!("'{}': {why}", node.id)])?,
                     Vec::new(),
                 ),
-                Step::Keep { values, .. } => (
-                    Vec::new(),
-                    values
-                        .iter()
-                        .map(|keep| Computed::parse(&keep.from))
-                        .collect::<Result<Vec<_>, _>>()
-                        .map_err(|why| vec![format!("'{}': {why}", node.id)])?,
-                ),
+                Step::Keep { values, .. } => {
+                    let from = values.iter().map(|keep| keep.from.as_str());
+                    (Vec::new(), compiled(&node.id, from)?)
+                }
+                Step::Call {
+                    work: Work::Assign(assignments),
+                    ..
+                } => (Vec::new(), compiled(&node.id, computed(assignments))?),
                 _ => (Vec::new(), Vec::new()),
             };
             conditions.push(condition);
@@ -206,6 +209,17 @@ impl Compiled {
     pub const fn program(&self) -> &Program {
         &self.program
     }
+}
+
+/// Each of `values`, which the node `id` computes, compiled.
+fn compiled<'a>(
+    id: &str,
+    values: impl Iterator<Item = &'a str>,
+) -> Result<Vec<Computed>, Vec<String>> {
+    values
+        .map(Computed::parse)
+        .collect::<Result<_, _>>()
+        .map_err(|why| vec![format!("'{id}': {why}")])
 }
 
 impl Flow for Compiled {

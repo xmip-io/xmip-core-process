@@ -15,6 +15,10 @@ use std::slice;
 use assign::Assignment;
 use expression::{Computed, Expression, Value};
 
+mod reading;
+
+pub(crate) use reading::computed;
+
 /// One compiled Work Process.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Program {
@@ -35,9 +39,8 @@ pub struct Program {
     pub sets: Vec<String>,
     /// The values each Instance keeps of its own, by the names the design
     /// declares them by, in the order a [`Keep`] numbers them: kept across
-    /// every Message it takes, and read by a decision that names one, where
-    /// any other name is read from the current Message (ADR-0066,
-    /// amendment 2026-11-25; open problem 191).
+    /// every Message it takes, and read as `workprocess.<name>` (ADR-0066,
+    /// amendments 2026-11-25 and 2026-12-31).
     pub values: Vec<String>,
 }
 
@@ -246,9 +249,9 @@ impl Program {
                 Step::Batch { most: 0, .. } => problems.push(named("batches no Message")),
                 Step::Decide { branches, .. } => {
                     for branch in branches {
-                        if let Err(why) = Expression::parse(&branch.condition) {
-                            problems.push(named(&format!("has a condition that {why}")));
-                        }
+                        let read = Expression::parse(&branch.condition);
+                        let wrong = self.wrong("has a condition", read, Expression::names);
+                        problems.extend(wrong.iter().map(|why| named(why)));
                     }
                 }
                 Step::Keep { values, .. } => {
@@ -256,9 +259,19 @@ impl Program {
                         if keep.value as usize >= self.values.len() {
                             problems.push(named("keeps a value the design does not declare"));
                         }
-                        if let Err(why) = Computed::parse(&keep.from) {
-                            problems.push(named(&format!("keeps a value that {why}")));
-                        }
+                        let read = Computed::parse(&keep.from);
+                        let wrong = self.wrong("keeps a value", read, Computed::names);
+                        problems.extend(wrong.iter().map(|why| named(why)));
+                    }
+                }
+                Step::Call {
+                    work: Work::Assign(assignments),
+                    ..
+                } => {
+                    for from in computed(assignments) {
+                        let wrong =
+                            self.wrong("assigns a value", Computed::parse(from), Computed::names);
+                        problems.extend(wrong.iter().map(|why| named(why)));
                     }
                 }
                 _ => {}
@@ -311,49 +324,5 @@ impl Program {
     #[must_use]
     pub fn scope(&self, place: u32) -> Option<&Scope> {
         self.scopes.get(usize::try_from(place).ok()?)
-    }
-
-    /// Every name its conditions and the values it keeps read of a Message,
-    /// each once, in the order first read: what the runtime reads of a
-    /// Message before it hands it on. A name the design declares as a value
-    /// of its own is the Instance's, never read of a Message.
-    #[must_use]
-    pub fn reads(&self) -> Vec<String> {
-        let mut names: Vec<String> = Vec::new();
-        let mut read = |name: &str| {
-            if !self.values.iter().any(|own| own == name)
-                && !names.iter().any(|known| known == name)
-            {
-                names.push(name.to_string());
-            }
-        };
-        for node in &self.nodes {
-            match &node.step {
-                Step::Decide { branches, .. } => {
-                    let parsed = branches
-                        .iter()
-                        .filter_map(|branch| Expression::parse(&branch.condition).ok());
-                    for expression in parsed {
-                        expression.names().into_iter().for_each(&mut read);
-                    }
-                }
-                Step::Keep { values, .. } => {
-                    let parsed = values
-                        .iter()
-                        .filter_map(|keep| Computed::parse(&keep.from).ok());
-                    for computed in parsed {
-                        computed.names().into_iter().for_each(&mut read);
-                    }
-                }
-                _ => {}
-            }
-        }
-        names
-    }
-
-    /// Whether `name` is a value the Instance keeps of its own.
-    #[must_use]
-    pub fn keeps(&self, name: &str) -> bool {
-        self.values.iter().any(|own| own == name)
     }
 }

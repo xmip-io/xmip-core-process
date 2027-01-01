@@ -13,10 +13,7 @@ impl Turn<'_> {
         now: i128,
     ) {
         let compiled = &self.conditions[usize::try_from(node).unwrap_or(usize::MAX)];
-        let reading = Reading {
-            program: self.program,
-            instance: &self.state,
-        };
+        let reading = Reading(&self.state);
         let taken = branches
             .iter()
             .zip(compiled)

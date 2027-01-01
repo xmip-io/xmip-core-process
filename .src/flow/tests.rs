@@ -229,7 +229,7 @@ fn a_decision_takes_the_first_branch_that_holds_else_its_default_else_throws() {
                     "Big?",
                     Step::Decide {
                         branches: vec![Branch {
-                            condition: "Amount > 1000".into(),
+                            condition: "message.Amount > 1000".into(),
                             next: 2,
                         }],
                         otherwise,
@@ -243,12 +243,12 @@ fn a_decision_takes_the_first_branch_that_holds_else_its_default_else_throws() {
     };
     let mut big = Instance::new();
     let acts = decide(None)
-        .advance(&mut big, &arrival(1, &[("Amount", "5000")]), 0)
+        .advance(&mut big, &arrival(1, &[("message.Amount", "5000")]), 0)
         .expect("the decision should run");
     assert_eq!(acts[0], Act::Publish { message: 1 });
     let mut small = Instance::new();
     let acts = decide(Some(3))
-        .advance(&mut small, &arrival(1, &[("Amount", "5")]), 0)
+        .advance(&mut small, &arrival(1, &[("message.Amount", "5")]), 0)
         .expect("the decision should run");
     assert_eq!(acts, vec![Act::Ended(Outcome::Completed)]);
     let mut none = Instance::new();
@@ -699,7 +699,7 @@ fn every_form_reads_back_as_it_was_written() {
         flow.program()
     );
     let mut instance = Instance::new();
-    let event = arrival(1, &[("OrderNo", "A1")]);
+    let event = arrival(1, &[("message.OrderNo", "A1")]);
     let acts = flow
         .advance(&mut instance, &event, 3)
         .expect("the arrival should start the instance");
@@ -752,14 +752,20 @@ fn in_parts() -> Compiled {
     kept(
         vec![
             node("start", Step::Start { next: 1 }),
-            node("Note the order", keeping(&[(0, "Quantity"), (1, "0")], 2)),
+            node(
+                "Note the order",
+                keeping(&[(0, "message.Quantity"), (1, "0")], 2),
+            ),
             node("Wait for a delivery", Step::Wait { next: 3 }),
-            node("Count it", keeping(&[(1, "Delivered + Quantity")], 4)),
+            node(
+                "Count it",
+                keeping(&[(1, "workprocess.Delivered + message.Quantity")], 4),
+            ),
             node(
                 "All delivered?",
                 Step::Decide {
                     branches: vec![Branch {
-                        condition: "Delivered >= Ordered".into(),
+                        condition: "workprocess.Delivered >= workprocess.Ordered".into(),
                         next: 5,
                     }],
                     otherwise: Some(2),
@@ -778,22 +784,22 @@ fn values_the_instance_keeps_outlast_every_message_a_wait_takes() {
     let flow = in_parts();
     assert_eq!(
         flow.declared().reads,
-        ["Quantity"],
+        ["message.Quantity"],
         "its own values are never read of a Message"
     );
     let mut instance = Instance::new();
-    flow.advance(&mut instance, &arrival(1, &[("Quantity", "3")]), 0)
+    flow.advance(&mut instance, &arrival(1, &[("message.Quantity", "3")]), 0)
         .expect("the arrival should start the instance");
     assert_eq!(instance.value("Ordered"), Some("3"));
     assert_eq!(instance.value("Delivered"), Some("0"));
     let acts = flow
-        .advance(&mut instance, &arrival(2, &[("Quantity", "1")]), 0)
+        .advance(&mut instance, &arrival(2, &[("message.Quantity", "1")]), 0)
         .expect("a part arrival should advance the instance");
     assert!(acts.is_empty(), "it loops back to its wait: {acts:?}");
     assert!(instance.waits_for_a_message());
     assert_eq!(instance.value("Delivered"), Some("1"));
     assert_eq!(
-        instance.read_value("Quantity"),
+        instance.read_value("message.Quantity"),
         Some("1"),
         "the Message's own"
     );
@@ -803,7 +809,7 @@ fn values_the_instance_keeps_outlast_every_message_a_wait_takes() {
         "kept across the Message"
     );
     let acts = flow
-        .advance(&mut instance, &arrival(3, &[("Quantity", "2")]), 0)
+        .advance(&mut instance, &arrival(3, &[("message.Quantity", "2")]), 0)
         .expect("the rest arrival should advance the instance");
     assert_eq!(
         acts,
@@ -825,7 +831,7 @@ fn a_value_that_cannot_be_computed_throws_no_value_naming_the_step_and_why() {
     assert_eq!(code, NO_VALUE);
     assert!(
         reason.contains("'Note the order' cannot keep Ordered")
-            && reason.contains("the current Message carries no Quantity"),
+            && reason.contains("the current Message carries no message.Quantity"),
         "{reason}"
     );
 }
@@ -835,7 +841,7 @@ fn a_program_keeping_what_it_does_not_declare_or_declaring_twice_is_refused() {
     let refused = Compiled::new(Program {
         name: "Broken".into(),
         nodes: vec![
-            node("start", keeping(&[(2, "1"), (0, "Amount >")], 1)),
+            node("start", keeping(&[(2, "1"), (0, "message.Amount >")], 1)),
             node("end", end()),
         ],
         scopes: Vec::new(),
@@ -862,7 +868,7 @@ fn an_instance_with_values_and_history_and_a_keep_read_back_as_written() {
         flow.program()
     );
     let mut instance = Instance::new();
-    flow.advance(&mut instance, &arrival(1, &[("Quantity", "3")]), 0)
+    flow.advance(&mut instance, &arrival(1, &[("message.Quantity", "3")]), 0)
         .expect("the arrival should start the instance");
     instance.handled(crate::instance::Handled {
         at_unix_nanos: 7,

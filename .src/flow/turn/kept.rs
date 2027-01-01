@@ -1,37 +1,35 @@
-//! What a turn's decisions and the values it keeps read, and a
-//! [`Step::Keep`](crate::program::Step::Keep) taken (ADR-0066, amendment
-//! 2026-11-25; open problem 191).
+//! What a turn's decisions and the values it computes read, and a
+//! [`Step::Keep`](crate::program::Step::Keep) taken (ADR-0066, amendments
+//! 2026-11-25 and 2026-12-31).
 //!
-//! A name the design declares as a value of the Instance's own is read from
-//! the values the Instance keeps across every Message; any other from the
-//! current Message. So a decision reads `Accepted >= Ordered` over values
-//! counted Message by Message, where until this amendment each Message a
-//! wait took replaced everything its decisions read.
+//! `workprocess.Accepted` is read from the values the Instance keeps across
+//! every Message; `message.Lines`, `stream.…` and `journey.…` from the
+//! current Message. So a decision reads `workprocess.Accepted >=
+//! workprocess.Ordered` over values counted Message by Message.
 
-use expression::Names;
+use assign::AssignmentValue;
+use expression::{Name, Names, Value, WORK_PROCESS};
+use xcore::ScalarValue;
 
 use super::{NO_VALUE, Turn};
 use crate::instance::Instance;
-use crate::program::{Keep, Program};
+use crate::program::{Keep, Work};
 
-/// What an Instance's decisions and values read: its own values by the
-/// names its program declares, the current Message's by any other.
-pub(super) struct Reading<'a> {
-    pub(super) program: &'a Program,
-    pub(super) instance: &'a Instance,
-}
+/// What an Instance's decisions and values read: its own values, and what
+/// was read of the current Message and its Journey.
+pub(super) struct Reading<'a>(pub(super) &'a Instance);
 
 impl Names for Reading<'_> {
-    fn value(&self, name: &str) -> Option<&str> {
-        if self.program.keeps(name) {
-            self.instance.value(name)
+    fn value(&self, name: &Name) -> Option<&str> {
+        if name.root() == WORK_PROCESS {
+            self.0.value(&name.key()?)
         } else {
-            self.instance.read_value(name)
+            self.0.read_value(name.text())
         }
     }
 
-    fn absent(&self, name: &str) -> String {
-        if self.program.keeps(name) {
+    fn absent(&self, name: &Name) -> String {
+        if name.root() == WORK_PROCESS {
             format!("the Instance keeps no {name} yet")
         } else {
             format!("the current Message carries no {name}")
@@ -53,11 +51,7 @@ impl Turn<'_> {
                 .values
                 .get(usize::try_from(keep.value).unwrap_or(usize::MAX))
                 .map_or("?", String::as_str);
-            let reading = Reading {
-                program,
-                instance: &self.state,
-            };
-            match computed.compute(&reading) {
+            match computed.compute(&Reading(&self.state)) {
                 Ok(value) => self.state.keep(name, value),
                 Err(why) => {
                     let reason = format!("'{}' cannot keep {name}: {why}", self.id(node));
@@ -67,5 +61,44 @@ impl Turn<'_> {
             }
         }
         self.go(index, next, self.now);
+    }
+
+    /// `work` as the runtime does it: what an assignment computes computed,
+    /// over the Instance and its current Message, to the literal it comes
+    /// to. `None` where one could not be computed, and [`NO_VALUE`] thrown
+    /// with why.
+    pub(super) fn resolved(&mut self, node: u32, work: &Work) -> Option<Work> {
+        let Work::Assign(assignments) = work else {
+            return Some(work.clone());
+        };
+        let computations = self.computations;
+        let mut compiled = computations[usize::try_from(node).unwrap_or(usize::MAX)].iter();
+        let mut assignments = assignments.clone();
+        for assignment in &mut assignments {
+            if !matches!(assignment.value, AssignmentValue::Computed(_)) {
+                continue;
+            }
+            let value = compiled.next()?.value(&Reading(&self.state));
+            match value {
+                Ok(value) => assignment.value = AssignmentValue::Literal(scalar(value)),
+                Err(why) => {
+                    let to = &assignment.target_key;
+                    let reason = format!("'{}' cannot assign {to}: {why}", self.id(node));
+                    self.throw(node, NO_VALUE, &reason);
+                    return None;
+                }
+            }
+        }
+        Some(Work::Assign(assignments))
+    }
+}
+
+/// A computed value as a Message Context holds it.
+fn scalar(value: Value) -> ScalarValue {
+    match value {
+        Value::Text(text) => ScalarValue::Text(text.into()),
+        Value::Integer(number) => ScalarValue::Integer(number),
+        Value::Decimal(number) => ScalarValue::Decimal(number.get()),
+        Value::Boolean(flag) => ScalarValue::Bool(flag),
     }
 }
